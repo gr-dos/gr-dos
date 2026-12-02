@@ -396,16 +396,18 @@ $(TEST_SYS): test-sys-%: $(TESTS)/sys-%k.img
 	  $< tests/utils/expect-sys $(TESTS)/sys-$*k
 	scripts/smoke-test $(TESTS)/sys-$*k-b.img tests/utils/expect-boot $(TESTS)/sys-$*k-boot
 
-# SYS onto a disk of an older GR-DOS, whose kernel is MSDOS.SYS (issue #126,
-# tests/sys-upgrade): the disk boots, SYS makes it a GRDOS.SYS disk that
-# boots, and keeps its MSDOS.SYS and the user's file.
+# SYS onto a disk whose kernel is MSDOS.SYS (issue #126, tests/sys-upgrade):
+# a system disk of MS-DOS 4.00, make check's reference build, so that the
+# old kernel's bytes are not GRDOS.SYS's. The disk boots MS-DOS; SYS makes
+# it a GRDOS.SYS disk that boots GR-DOS, and keeps its MSDOS.SYS, unchanged,
+# and the user's file.
 test-sys-upgrade: $(TESTS)/sys-upgrade.img $(TESTS)/sys-upgrade-b.img tests/sys-upgrade/check
 	cp $(TESTS)/sys-upgrade-b.img $(TESTS)/sys-upgrade-b-run.img
-	scripts/smoke-test $(TESTS)/sys-upgrade-b-run.img tests/utils/expect-boot $(TESTS)/sys-upgrade-before
+	scripts/smoke-test $(TESTS)/sys-upgrade-b-run.img tests/sys-upgrade/expect-before $(TESTS)/sys-upgrade-before
 	scripts/smoke-test --timeout 120 --drive-b $(TESTS)/sys-upgrade-b-run.img $< tests/sys-upgrade/expect \
 	  $(TESTS)/sys-upgrade
 	tests/sys-upgrade/check $(TESTS)/sys-upgrade-b-run.img $(SRC)/BIOS/IO.SYS $(SRC)/DOS/GRDOS.SYS \
-	  $(TESTS)/sys-upgrade-old/DOS/MSDOS.SYS $(TESTS)/sys-upgrade-files/KEEP.TXT
+	  $(MSDOS_SRC)/DOS/MSDOS.SYS $(TESTS)/sys-upgrade-files/KEEP.TXT
 	scripts/smoke-test $(TESTS)/sys-upgrade-b-run.img tests/utils/expect-boot $(TESTS)/sys-upgrade-after
 
 # The FC tests (tests/fc): FC's output and errorlevels for each command of
@@ -761,8 +763,8 @@ Tests (make test runs them all; most boot GR-DOS in QEMU)
   make test-FORMAT         boot one floppy image (FORMAT: $(FORMATS))
   make test-floppy-FORMAT  boot one format's files, with a data disk in B:
   make test-sys-FORMAT     FORMAT and SYS a blank disk of the format, boot it
-  make test-sys-upgrade    SYS onto a disk of an older GR-DOS (MSDOS.SYS),
-                           boot it before and after
+  make test-sys-upgrade    SYS onto an MS-DOS 4.00 disk (MSDOS.SYS, make
+                           check's build), boot it before and after
   make test-utils          the utilities, DISKCOPY and FORMAT /S to B:
   make test-extras         the utilities of issue #17, APPEND to XCOPY
   make test-fc             FC, against Microsoft's FC's output
@@ -1482,8 +1484,8 @@ $(TESTS)/sys-%k.img: $(CORE) $(PROGRAMS) $(TESTS)/autoexec-sys-%k/AUTOEXEC.BAT $
 	scripts/mkimage $@ $(SRC) $(PROGRAMS) $(TESTS)/autoexec-sys-$*k/AUTOEXEC.BAT $(SYS_FILES)
 
 # test-sys-upgrade's disks: the one it boots, which runs SYS B:, and B:, a
-# disk of an older GR-DOS, made by mkimage from a tree whose boot sector
-# looks for MSDOS.SYS, with this kernel under that name.
+# system disk of the reference build (MS-DOS 4.00: boot sector, IO.SYS,
+# MSDOS.SYS and COMMAND.COM), with an AUTOEXEC.BAT and the user's file.
 $(TESTS)/sys-upgrade-files/AUTOEXEC.BAT: tests/sys-upgrade/sys.bat
 	mkdir -p $(@D)
 	sed 's/$$/\r/' $< > $@
@@ -1496,15 +1498,8 @@ $(TESTS)/sys-upgrade.img: $(CORE) $(PROGRAMS) $(TESTS)/sys-upgrade-files/AUTOEXE
 	scripts/check-image
 	scripts/mkimage $@ $(SRC) $(PROGRAMS) $(TESTS)/sys-upgrade-files/AUTOEXEC.BAT
 
-$(TESTS)/sys-upgrade-b.img: $(CORE) $(TESTS)/files/bootb.bat $(TESTS)/sys-upgrade-files/KEEP.TXT scripts/mkimage \
-	scripts/check-image
-	rm -rf $(TESTS)/sys-upgrade-old
-	mkdir -p $(addprefix $(TESTS)/sys-upgrade-old/,BOOT BIOS DOS CMD/COMMAND b)
-	perl -0777 -pe 's/IO      SYSGRDOS   SYS/IO      SYSMSDOS   SYS/ or die "no GRDOS.SYS\n"' \
-	  $(SRC)/BOOT/MSBOOT.BIN > $(TESTS)/sys-upgrade-old/BOOT/MSBOOT.BIN
-	cp $(SRC)/BIOS/IO.SYS $(TESTS)/sys-upgrade-old/BIOS/
-	cp $(SRC)/DOS/GRDOS.SYS $(TESTS)/sys-upgrade-old/DOS/MSDOS.SYS
-	cp $(SRC)/CMD/COMMAND/COMMAND.COM $(TESTS)/sys-upgrade-old/CMD/COMMAND/
-	cp $(TESTS)/files/bootb.bat $(TESTS)/sys-upgrade-old/b/AUTOEXEC.BAT
-	scripts/mkimage $@ $(TESTS)/sys-upgrade-old $(TESTS)/sys-upgrade-old/b/AUTOEXEC.BAT \
-	  $(TESTS)/sys-upgrade-files/KEEP.TXT
+$(TESTS)/sys-upgrade-b.img: msdos-core $(TESTS)/files/bootb.bat $(TESTS)/sys-upgrade-files/KEEP.TXT \
+	scripts/mkimage scripts/check-image
+	mkdir -p $(TESTS)/sys-upgrade-b
+	cp $(TESTS)/files/bootb.bat $(TESTS)/sys-upgrade-b/AUTOEXEC.BAT
+	scripts/mkimage $@ $(MSDOS_SRC) $(TESTS)/sys-upgrade-b/AUTOEXEC.BAT $(TESTS)/sys-upgrade-files/KEEP.TXT

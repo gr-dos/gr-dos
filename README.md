@@ -136,7 +136,7 @@ from `SOURCE_DATE_EPOCH`, by default the time of the last commit. `make test`
 boots each one (`make test-1440`, `test-1200`, `test-720` or `test-360` for
 one) and tests the utilities (`make test-utils`, `make test-sys-1440` and so
 on), FORMAT, SYS and DISKCOPY on blank, disposable images in drive B:, and
-SYS on a disk of an older GR-DOS, with MSDOS.SYS (`make test-sys-upgrade`). It
+SYS onto an MS-DOS 4.00 disk, whose MSDOS.SYS it keeps (`make test-sys-upgrade`). It
 tests the commands of [`docs/m5-utilities.md`](docs/m5-utilities.md)
 (`make test-extras`), and boots each format's files with a data disk in B:
 (`make test-floppy-360` and so on). It

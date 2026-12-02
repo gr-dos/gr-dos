@@ -166,12 +166,15 @@ system files by name:
   `make test-sys-1440` (and the other formats) FORMATs and SYSes a blank
   disk and boots it. `make test-utils` does FORMAT /S and boots the
   result.
-- `make test-sys-upgrade` runs `SYS B:` on a disk laid out as an older
-  GR-DOS: a boot sector that loads `MSDOS.SYS`, `IO.SYS`, `MSDOS.SYS`,
-  `COMMAND.COM` and a user file. The disk boots before and after.
-  `tests/sys-upgrade/check` checks that the boot sector and the first two
-  entries are the new ones, and that `MSDOS.SYS` and the user's file are
-  unchanged.
+- `make test-sys-upgrade` runs `SYS B:` and `COPY COMMAND.COM B:` on a
+  system disk whose kernel is `MSDOS.SYS`: MS-DOS 4.00's, from `make
+  check`'s reference build (boot sector, `IO.SYS`, `MSDOS.SYS`,
+  `COMMAND.COM`), with a user file. Its kernel's bytes differ from
+  `GRDOS.SYS`'s, which the check asserts. The disk boots MS-DOS before
+  and GR-DOS after. `tests/sys-upgrade/check` checks that the boot sector
+  and the first two entries are the new ones, and that `MSDOS.SYS` and the
+  user's file are unchanged. An older GR-DOS disk is the same case, with
+  GR-DOS's own older kernel as `MSDOS.SYS`.
 - `make test-install` installs on a blank hard disk with FDISK, FORMAT
   and SYS, and boots it.
 - `make test-deploy-cf` updates a C: first to a distribution laid out

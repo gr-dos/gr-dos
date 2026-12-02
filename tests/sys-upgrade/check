@@ -3,7 +3,7 @@
 use 5.042;
 use warnings;
 
-# ABSTRACT: Check a disk of an older GR-DOS after SYS made it a GRDOS.SYS disk
+# ABSTRACT: Check an MS-DOS 4.00 disk after GR-DOS's SYS made it a GRDOS.SYS disk
 
 =head1 SYNOPSIS
 
@@ -11,10 +11,15 @@ use warnings;
 
 =head1 DESCRIPTION
 
-Checks F<IMAGE>, the 1.44 MB disk of an older GR-DOS that
+Checks F<IMAGE>, the 1.44 MB MS-DOS 4.00 system disk that
 C<make test-sys-upgrade> ran C<SYS B:> on (issue #126):
 
 =over 4
+
+=item *
+
+F<MSDOS.SYS>, the old kernel given, and F<GRDOS.SYS> differ, so that the
+checks below would see either overwritten with the other;
 
 =item *
 
@@ -29,7 +34,7 @@ given files;
 
 =item *
 
-F<MSDOS.SYS>, the older system's kernel, is still there, unchanged, with
+F<MSDOS.SYS>, MS-DOS's kernel, is still there, unchanged, with
 its attributes: SYS moved it, and did not overwrite or delete it;
 
 =item *
@@ -60,6 +65,7 @@ sub mread ($img, $name) {
 sub main (@args) {
   die "usage: $0 IMAGE IO.SYS GRDOS.SYS MSDOS.SYS KEEP.TXT\n" unless @args == 5;
   my($path, $io, $grdos, $msdos, $keep) = @args;
+  slurp($msdos) ne slurp($grdos) or die "$msdos and $grdos are the same: the test could not tell them apart\n";
   my $img = slurp($path);
 
   substr($img, 3, 8) eq 'MSDOS4.0' or die "$path: the boot sector's OEM name is not MSDOS4.0\n";

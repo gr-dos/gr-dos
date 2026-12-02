@@ -1,0 +1,10 @@
+# Lines the MS-DOS 4.00 disk of make test-sys-upgrade must write to COM1
+# when booted, before SYS (bootb.bat): it is MS-DOS, from MSDOS.SYS.
+
+^GRDOS-TEST-BEGIN$
+^GRDOS-BOOTED-B$
+^MS-DOS Version 4\.00$
+^COMMAND +COM +\d+ 
+^AUTOEXEC +BAT +\d+ 
+^KEEP +TXT +\d+ 
+^GRDOS-TEST-END$
