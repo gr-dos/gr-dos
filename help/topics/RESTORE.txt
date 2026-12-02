@@ -41,4 +41,5 @@ Notes
   directories the files need. It restores the files' dates, times and
   attributes. It reads backups made by BACKUP of DOS 2.0 to 4.00.
   It does not restore COMMAND.COM, IBMBIO.COM or IBMDOS.COM, and BACKUP
-  skips IO.SYS and MSDOS.SYS: put the system on a disk with SYS.
+  skips IO.SYS, GRDOS.SYS and MSDOS.SYS: put the system on a disk with
+  SYS.

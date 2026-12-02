@@ -2,12 +2,12 @@
 
 `make run-dosbox` starts DOSBox-X with C:\DOS holding exactly the files of
 a CF install's C:\DOS ([deploy-cf.md](deploy-cf.md)). That is every file
-of `build/linux/cf/manifest.txt`, but IO.SYS, MSDOS.SYS and COMMAND.COM.
+of `build/linux/cf/manifest.txt`, but IO.SYS, GRDOS.SYS and COMMAND.COM.
 It is for trying GR-DOS's command line tools quickly: the MS-DOS 4.00
 utilities, TICO and the other `*16` programs ([dist16.md](dist16.md)).
 
 The DOS underneath is DOSBox-X's, not GR-DOS's. DOSBox-X emulates a DOS
-kernel and runs its own shell. GR-DOS's IO.SYS, MSDOS.SYS and COMMAND.COM
+kernel and runs its own shell. GR-DOS's IO.SYS, GRDOS.SYS and COMMAND.COM
 are not loaded, so a program can behave differently here than on GR-DOS.
 For GR-DOS itself, boot an image: `make run-dosbox-cf` and the others do
 it in DOSBox-X ([Booting GR-DOS](#booting-gr-dos-make-run-dosbox-cf)),
@@ -105,7 +105,7 @@ As checked with DOSBox-X 2026.01.02:
 
 ## Booting GR-DOS (`make run-dosbox-cf`)
 
-These boot GR-DOS itself, its IO.SYS, MSDOS.SYS and COMMAND.COM, with
+These boot GR-DOS itself, its IO.SYS, GRDOS.SYS and COMMAND.COM, with
 DOSBox-X's `BOOT`, so DOSBox-X's DOS kernel and shell, and everything
 above about them, are not involved:
 

@@ -1,8 +1,12 @@
 #!/bin/sh
 #
 # Build a bootable GR-DOS floppy image (decisions 5 and 12) from a built
-# tree: the boot sector, IO.SYS, MSDOS.SYS and COMMAND.COM, then any further
+# tree: the boot sector, IO.SYS, the kernel and COMMAND.COM, then any further
 # FILEs into the root directory. Checks the result with scripts/check-image.
+#
+# The kernel's name is the one the boot sector looks for: GRDOS.SYS for
+# GR-DOS (issue #126), MSDOS.SYS for make check's MS-DOS 4.00 reference
+# build. It is SRCDIR/DOS/NAME.
 #
 # usage: scripts/mkimage [--format 2880|1440|1200|720|360] OUT.IMG SRCDIR [FILE...]
 #
@@ -54,6 +58,10 @@ tail -c 512 "$src/BOOT/MSBOOT.BIN" > "$tmp/bootsect.bin"
 # so set it to 00h (first floppy).
 printf '\000' | dd of="$tmp/bootsect.bin" bs=1 seek=36 conv=notrunc status=none
 
+# The boot sector's names of the system files: IO.SYS, then the kernel's.
+kernel=$(perl -0777 -ne '/IO      SYS([A-Z]{1,8}) *SYS/ or die "no system file names\n"; print "$1.SYS"' \
+  "$tmp/bootsect.bin")
+
 # No volume label: it would take the first directory entry, where the boot
 # sector expects IO.SYS. The image is zero-filled first and formatted in
 # place: mformat -C (mtools 4.0.43) leaves uninitialised memory in the last
@@ -62,14 +70,14 @@ rm -f "$img"
 truncate -s $((format * 1024)) "$img"
 mformat -i "$img" -f "$format" -N "$serial" -B "$tmp/bootsect.bin" ::
 
-# IO.SYS and MSDOS.SYS first, so they are the first directory entries and
+# IO.SYS and the kernel first, so they are the first directory entries and
 # contiguous from the start of the data area.
-for f in "$src/BIOS/IO.SYS" "$src/DOS/MSDOS.SYS" "$src/CMD/COMMAND/COMMAND.COM" "$@"; do
+for f in "$src/BIOS/IO.SYS" "$src/DOS/$kernel" "$src/CMD/COMMAND/COMMAND.COM" "$@"; do
   name=$(basename "$f" | tr '[:lower:]' '[:upper:]')
   cp "$f" "$tmp/$name"
   touch -d "@$SOURCE_DATE_EPOCH" "$tmp/$name"
   mcopy -m -i "$img" "$tmp/$name" "::$name"
 done
-mattrib -i "$img" +s +h +r ::IO.SYS ::MSDOS.SYS
+mattrib -i "$img" +s +h +r ::IO.SYS "::$kernel"
 
-"$root/scripts/check-image" --format "$format" "$img" "$src/BIOS/IO.SYS" "$src/DOS/MSDOS.SYS"
+"$root/scripts/check-image" --format "$format" "$img" "$src/BIOS/IO.SYS" "$src/DOS/$kernel"

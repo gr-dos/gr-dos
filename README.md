@@ -4,7 +4,8 @@ GR-DOS is a fork of the MS-DOS 4.00 source that Microsoft published under
 the MIT license. It is built on Linux with open tools, booted in QEMU, and
 tested in GitHub Actions.
 
-Today the build produces the boot sector, IO.SYS, MSDOS.SYS, COMMAND.COM and
+Today the build produces the boot sector, IO.SYS, GRDOS.SYS (the kernel,
+MSDOS.SYS in older releases: [`docs/grdos-sys.md`](docs/grdos-sys.md)), COMMAND.COM and
 33 utilities: FORMAT, SYS, CHKDSK, DISKCOPY, FDISK, ATTRIB, MORE, FIND, FC,
 DEBUG, MEM and MODE, every other MS-DOS 4.00 command written in
 assembly ([`docs/m5-utilities.md`](docs/m5-utilities.md)), and JOIN and
@@ -22,7 +23,8 @@ carry the DOS programs of the [gr-dos](https://github.com/gr-dos) organization's
 and disk imaging. They are found on GitHub
 and pinned in `dist16/lock` ([`docs/dist16.md`](docs/dist16.md)). Apart from the GR-DOS branding of the
 banner, `VER` and FDISK's menu (`patches/branding`), and the kernel's GR-DOS
-identification call (`patches/kernel`, [`docs/grver.md`](docs/grver.md)), and GR-DOS's fixes to
+identification call (`patches/kernel`, [`docs/grver.md`](docs/grver.md)), the kernel's
+file name, GRDOS.SYS, in the boot sector, SYS, FORMAT and BACKUP (`patches/kernel`), and GR-DOS's fixes to
 MORE and DIR (`patches/utilities`), the binaries of the
 assembly sources are byte-identical to the original MASM/LINK build; ATTRIB,
 MEM, FDISK, FC, JOIN, SUBST, BACKUP, RESTORE, FILESYS and REPLACE, which are C, are built with Open Watcom C and GR-DOS's own C
@@ -85,7 +87,7 @@ carry more commands ([`docs/m5-utilities.md`](docs/m5-utilities.md#floppies)):
 
 | File | 360 KB | 720 KB | 1.2 MB, 1.44 MB |
 |---|:-:|:-:|:-:|
-| `IO.SYS`, `MSDOS.SYS` (hidden, system, read-only), `COMMAND.COM` | ✓ | ✓ | ✓ |
+| `IO.SYS`, `GRDOS.SYS` (hidden, system, read-only), `COMMAND.COM` | ✓ | ✓ | ✓ |
 | `FORMAT.COM`, `SYS.COM`, `CHKDSK.COM`, `DISKCOPY.COM`, `FDISK.EXE` | ✓ | ✓ | ✓ |
 | `ATTRIB.EXE`, `MORE.COM`, `FIND.EXE`, `FC.EXE`, `DEBUG.COM`, `MEM.EXE`, `MODE.COM` | ✓ | ✓ | ✓ |
 | `TICO.EXE`, the tico16 text editor, v0.04 | ✓ | ✓ | ✓ |
@@ -133,7 +135,8 @@ The images are reproducible: file times and the volume serial number come
 from `SOURCE_DATE_EPOCH`, by default the time of the last commit. `make test`
 boots each one (`make test-1440`, `test-1200`, `test-720` or `test-360` for
 one) and tests the utilities (`make test-utils`, `make test-sys-1440` and so
-on), FORMAT, SYS and DISKCOPY on blank, disposable images in drive B:. It
+on), FORMAT, SYS and DISKCOPY on blank, disposable images in drive B:, and
+SYS onto an MS-DOS 4.00 disk, whose MSDOS.SYS it keeps (`make test-sys-upgrade`). It
 tests the commands of [`docs/m5-utilities.md`](docs/m5-utilities.md)
 (`make test-extras`), and boots each format's files with a data disk in B:
 (`make test-floppy-360` and so on). It
@@ -174,7 +177,7 @@ gr-dos-VERSION/
 ├── README.txt        what is in the release, how to boot it, and the licenses
 ├── BIN/
 │   ├── IO.SYS
-│   ├── MSDOS.SYS
+│   ├── GRDOS.SYS
 │   ├── COMMAND.COM
 │   ├── MSBOOT.BIN
 │   ├── FORMAT.COM, SYS.COM, CHKDSK.COM, DISKCOPY.COM, FDISK.EXE,

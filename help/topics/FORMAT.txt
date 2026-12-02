@@ -12,7 +12,7 @@ Syntax
                partition made with FDISK.
   /V[:label]   Gives the disk a volume label of up to 11 characters.
                Without the label, or without /V, FORMAT asks for one.
-  /S           Copies the system (IO.SYS, MSDOS.SYS and COMMAND.COM) so
+  /S           Copies the system (IO.SYS, GRDOS.SYS and COMMAND.COM) so
                that the disk can start the computer.
   /B           Leaves room for the system files, to add them later with
                SYS. Not with /S.

@@ -55,9 +55,10 @@ With C<--update>, the test is run on MS-DOS 6.22 itself, and its output is
 written to F<expect.log> and F<files.txt> instead: C<make move-expect
 MSDOS622=DIR>.  C<DIR> holds the three 3.5" disks of the MS-DOS 6.22
 Upgrade, F<Disk1.img> to F<Disk3.img>.  C: gets 6.22's boot sector code,
-F<IO.SYS>, F<MSDOS.SYS> and F<COMMAND.COM> in place of GR-DOS's, and its
-F<AUTOEXEC.BAT> expands Disk 2's F<MOVE.EX_> with Disk 1's F<EXPAND.EXE>
-into F<C:\DOS\MOVE.EXE> before it calls F<D:\AUTOEXEC.BAT>.  The other
+F<IO.SYS>, F<MSDOS.SYS> and F<COMMAND.COM> in place of GR-DOS's F<IO.SYS>,
+F<GRDOS.SYS> and F<COMMAND.COM>, and its F<AUTOEXEC.BAT> expands Disk 2's
+F<MOVE.EX_> with Disk 1's F<EXPAND.EXE> into F<C:\DOS\MOVE.EXE> before it
+calls F<D:\AUTOEXEC.BAT>.  The other
 programs in F<C:\DOS> are GR-DOS's, which the test does not run.
 Microsoft's files are never part of this repository.
 
@@ -172,9 +173,10 @@ sub msdos622 ($img, $sys_start, $c, $dir, $out) {
   must('mcopy', '-n', '-i', $disk1, "::$_", "$ms/$_") for qw( IO.SYS MSDOS.SYS COMMAND.COM EXPAND.EXE );
   must('mcopy', '-n', '-i', $disk2, '::MOVE.EX_', "$ms/MOVE.EX_");
   # IO.SYS and MSDOS.SYS must be the first two entries of the root and
-  # IO.SYS's clusters the first ones: deleted, GR-DOS's leave both free.
-  must('mattrib', '-i', $c, '-r', '-s', '-h', '::IO.SYS', '::MSDOS.SYS');
-  must('mdel', '-i', $c, '::IO.SYS', '::MSDOS.SYS');
+  # IO.SYS's clusters the first ones: deleted, GR-DOS's IO.SYS and
+  # GRDOS.SYS leave both free.
+  must('mattrib', '-i', $c, '-r', '-s', '-h', '::IO.SYS', '::GRDOS.SYS');
+  must('mdel', '-i', $c, '::IO.SYS', '::GRDOS.SYS');
   system('mdel', '-i', $c, '::DOS/MOVE.EXE') if `mdir -b -i '$c' ::DOS/MOVE.EXE 2>/dev/null` =~ /\S/;
   must('mcopy', '-i', $c, "$ms/IO.SYS", '::IO.SYS');
   must('mcopy', '-i', $c, "$ms/MSDOS.SYS", '::MSDOS.SYS');

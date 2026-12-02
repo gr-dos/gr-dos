@@ -18,7 +18,7 @@ system disk for a machine with one or two floppy drives: leave it in A:
 and use B: for programs and data. Each also installs GR-DOS on a hard disk
 (see below). The larger disks carry more of the utilities in BIN below:
 
-  360 KB   IO.SYS, MSDOS.SYS, COMMAND.COM, FORMAT, SYS, CHKDSK, DISKCOPY,
+  360 KB   IO.SYS, GRDOS.SYS, COMMAND.COM, FORMAT, SYS, CHKDSK, DISKCOPY,
            FDISK, ATTRIB, MORE, FIND, FC, DEBUG, MEM, MODE, TICO and
            AUTOEXEC.BAT
   720 KB   those, and XCOPY, COMP, DISKCOMP, LABEL, TREE, SORT, EDLIN,
@@ -83,12 +83,12 @@ Contents
 
   README.txt       this file, with the licenses
   BIN\IO.SYS       the DOS BIOS (MSLOAD and MSBIO)
-  BIN\MSDOS.SYS    the DOS kernel
+  BIN\GRDOS.SYS    the DOS kernel (MSDOS.SYS in older releases; see below)
   BIN\COMMAND.COM  the command interpreter
   BIN\MSBOOT.BIN   the boot sector program; its last 512 bytes are the boot
                    sector on the images
   BIN\FORMAT.COM   formats a disk, /S also makes it a system disk
-  BIN\SYS.COM      copies IO.SYS and MSDOS.SYS to a formatted disk
+  BIN\SYS.COM      copies IO.SYS and GRDOS.SYS to a formatted disk
   BIN\CHKDSK.COM   checks a disk
   BIN\DISKCOPY.COM copies a whole disk to another of the same format
   BIN\FDISK.EXE    creates and deletes hard disk partitions
@@ -175,9 +175,18 @@ or, for the 360 KB image:
 The DOS version reported to programs is 4.00. GRVER shows GR-DOS's own
 version (@VERSION@), which programs get from INT 21h AX=3347h, BX=4752h
 (docs/grver.md in the source). The boot sector loads IO.SYS
-and MSDOS.SYS only from the first two root directory entries, stored
+and GRDOS.SYS only from the first two root directory entries, stored
 contiguously, so copy the images rather than these files to make a boot
 disk, or use FORMAT /S or SYS on GR-DOS.
+
+The kernel is GRDOS.SYS. Older GR-DOS releases called it MSDOS.SYS, as
+MS-DOS does. To upgrade a disk of an older release, write the new image,
+or boot the new floppy and run SYS on the disk, then copy COMMAND.COM:
+the boot sector and both system files must change together. SYS keeps
+the old MSDOS.SYS, hidden; it never deletes one, which may be another
+DOS's. Other DOSes' SYS and FORMAT /S, and boot loaders that look for
+MSDOS.SYS, cannot install or start GR-DOS (docs/grdos-sys.md in the
+source).
 
 Installing on a hard disk
 -------------------------

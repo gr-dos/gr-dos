@@ -10,7 +10,7 @@ AUTOEXEC.BAT sets PROMPT $P$G and PATH A:\, so the commands on A: run
 whichever drive is current: type B: and work there.
 
 What each disk carries
-  360 KB    IO.SYS, MSDOS.SYS, COMMAND.COM, FORMAT, SYS, CHKDSK, DISKCOPY,
+  360 KB    IO.SYS, GRDOS.SYS, COMMAND.COM, FORMAT, SYS, CHKDSK, DISKCOPY,
             FDISK, ATTRIB, MORE, FIND, FC, DEBUG, MEM, MODE, TICO and
             AUTOEXEC.BAT.
   720 KB    Those, and XCOPY, COMP, DISKCOMP, LABEL, TREE, SORT, EDLIN,
@@ -29,7 +29,7 @@ Examples
     Copies the GR-DOS disk to a blank one of the same size: work from
     the copy and keep the original safe.
   FORMAT B: /S
-    Makes a new boot disk in B:, with IO.SYS, MSDOS.SYS and COMMAND.COM.
+    Makes a new boot disk in B:, with IO.SYS, GRDOS.SYS and COMMAND.COM.
   FORMAT B: /F:720
     Formats a 720 KB data disk in a 1.44 MB drive.
   COPY A:AUTOEXEC.BAT B:\

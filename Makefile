@@ -24,7 +24,8 @@ CF    := $(BUILD)/cf
 
 # Patches to v4.0/src, applied in order with patch -p1 (no fuzz): the
 # branding (decision 7), then the kernel's GR-DOS identification call
-# (patches/kernel, issue #46), then GR-DOS's changes to the assembly
+# (patches/kernel, issue #46) and the kernel's own file name, GRDOS.SYS
+# (issue #126), then GR-DOS's changes to the assembly
 # utilities and COMMAND.COM, such as MORE with a file name (patches/utilities,
 # issue #34) and DIR with a switch before the filespec (issue #91).
 PATCHES := $(sort $(wildcard patches/branding/*.patch)) $(sort $(wildcard patches/kernel/*.patch)) \
@@ -244,7 +245,7 @@ UNPACKED := FIND EXE2BIN IFSFUNC
 dist = $(foreach p,$(1),$(if $(filter $(foreach u,$(UNPACKED),$(SRC)/CMD/$(u)/$(u).EXE),$(p)),\
 	$(BUILD)/image/$(notdir $(p)),$(p)))
 
-# The programs after IO.SYS, MSDOS.SYS and COMMAND.COM on every image, and
+# The programs after IO.SYS, GRDOS.SYS and COMMAND.COM on every image, and
 # the files of the 360 KB image, which issue #17 freezes
 # (image/files-360k.txt).
 PROGRAMS := $(call dist,$(addprefix $(SRC)/,$(UTILITIES))) $(TICO)
@@ -337,7 +338,8 @@ TEST_FORMATS := $(addprefix test-,$(FORMATS))
 TEST_SYS     := $(addprefix test-sys-,$(FORMATS))
 TEST_FLOPPY  := $(addprefix test-floppy-,$(FORMATS))
 
-test: test-help test-dist16 test-mem-human $(TEST_FORMATS) test-utils test-extras $(TEST_FLOPPY) $(TEST_SYS) test-fc test-country \
+test: test-help test-dist16 test-mem-human $(TEST_FORMATS) test-utils test-extras $(TEST_FLOPPY) $(TEST_SYS) \
+	test-sys-upgrade test-fc test-country \
 	test-keyb test-help-less test-more test-codepage test-printer test-grver test-fdisk test-install test-deploy-cf test-config-include \
 	test-join-subst test-backup-restore test-filesys test-replace test-move
 
@@ -393,6 +395,20 @@ $(TEST_SYS): test-sys-%: $(TESTS)/sys-%k.img
 	scripts/smoke-test --timeout 300 --drive-b $(TESTS)/sys-$*k-b.img --expect tests/utils/expect-sys-$*k \
 	  $< tests/utils/expect-sys $(TESTS)/sys-$*k
 	scripts/smoke-test $(TESTS)/sys-$*k-b.img tests/utils/expect-boot $(TESTS)/sys-$*k-boot
+
+# SYS onto a disk whose kernel is MSDOS.SYS (issue #126, tests/sys-upgrade):
+# a system disk of MS-DOS 4.00, make check's reference build, so that the
+# old kernel's bytes are not GRDOS.SYS's. The disk boots MS-DOS; SYS makes
+# it a GRDOS.SYS disk that boots GR-DOS, and keeps its MSDOS.SYS, unchanged,
+# and the user's file.
+test-sys-upgrade: $(TESTS)/sys-upgrade.img $(TESTS)/sys-upgrade-b.img tests/sys-upgrade/check
+	cp $(TESTS)/sys-upgrade-b.img $(TESTS)/sys-upgrade-b-run.img
+	scripts/smoke-test $(TESTS)/sys-upgrade-b-run.img tests/sys-upgrade/expect-before $(TESTS)/sys-upgrade-before
+	scripts/smoke-test --timeout 120 --drive-b $(TESTS)/sys-upgrade-b-run.img $< tests/sys-upgrade/expect \
+	  $(TESTS)/sys-upgrade
+	tests/sys-upgrade/check $(TESTS)/sys-upgrade-b-run.img $(SRC)/BIOS/IO.SYS $(SRC)/DOS/GRDOS.SYS \
+	  $(MSDOS_SRC)/DOS/MSDOS.SYS $(TESTS)/sys-upgrade-files/KEEP.TXT
+	scripts/smoke-test $(TESTS)/sys-upgrade-b-run.img tests/utils/expect-boot $(TESTS)/sys-upgrade-after
 
 # The FC tests (tests/fc): FC's output and errorlevels for each command of
 # fc.bat up to GRDOS-AB-END, which must be exactly, CRs too, Microsoft's
@@ -727,7 +743,7 @@ define HELP
 GR-DOS build. Usage: make [TARGET] [VARIABLE=value ...]
 
 Build
-  make, make all           build the boot sector, IO.SYS, MSDOS.SYS,
+  make, make all           build the boot sector, IO.SYS, GRDOS.SYS,
                            COMMAND.COM, the utilities, the four floppy
                            images (build/linux/gr-dos-*k.img) and the
                            CF/hard disk distribution (build/linux/cf)
@@ -747,6 +763,8 @@ Tests (make test runs them all; most boot GR-DOS in QEMU)
   make test-FORMAT         boot one floppy image (FORMAT: $(FORMATS))
   make test-floppy-FORMAT  boot one format's files, with a data disk in B:
   make test-sys-FORMAT     FORMAT and SYS a blank disk of the format, boot it
+  make test-sys-upgrade    SYS onto an MS-DOS 4.00 disk (MSDOS.SYS, make
+                           check's build), boot it before and after
   make test-utils          the utilities, DISKCOPY and FORMAT /S to B:
   make test-extras         the utilities of issue #17, APPEND to XCOPY
   make test-fc             FC, against Microsoft's FC's output
@@ -835,7 +853,7 @@ test-help: scripts/check-help
 	  $(HELP_INTERNAL) -- \
 	  $$($(MAKE) --no-print-directory -pRrq : 2>/dev/null | sed -n 's/^\.PHONY: //p')
 
-.PHONY: all check check-tree test $(TEST_FORMATS) test-utils test-extras $(TEST_FLOPPY) $(TEST_SYS) test-fc fc-expect test-fdisk \
+.PHONY: all check check-tree test $(TEST_FORMATS) test-utils test-extras $(TEST_FLOPPY) $(TEST_SYS) test-sys-upgrade test-fc fc-expect test-fdisk \
 	$(TEST_FDISK) test-install $(TEST_INSTALL) test-deploy-cf $(TEST_DEPLOY_CF) fdisk-expect dist clean \
 	test-dist16 test-mem-human dist16-resolve dist16-check run-dosbox run-dosbox-cf $(RUN_DOSBOX_FLOPPY) help test-help test-country $(TEST_COUNTRY) test-keyb test-help-less test-more \
 	test-grver test-grver-grdos test-grver-msdos msdos-core test-config-include test-codepage $(TEST_CODEPAGE) \
@@ -1078,6 +1096,12 @@ $(SRC)/BIOS/IO.SYS: $(SRC)/BIOS/MSLOAD.COM $(SRC)/BIOS/MSBIO.BIN
 $(SRC)/DOS/MSDOS.SYS: $(SRC)/DOS/MSDOS.EXE $(MSDOS_OBJS)
 	scripts/exe2bin --size $(size) $< $@
 
+# The kernel's file name on disk is GRDOS.SYS (issue #126, docs/grdos-sys.md):
+# the boot sector, SYS and FORMAT look for it (patches/kernel). The DOS
+# makefile's output keeps its name, MSDOS.SYS, which make check compares.
+$(SRC)/DOS/GRDOS.SYS: $(SRC)/DOS/MSDOS.SYS
+	cp $< $@
+
 $(SRC)/CMD/COMMAND/COMMAND.COM: $(SRC)/CMD/COMMAND/COMMAND.EXE $(COMMAND_OBJS)
 	scripts/exe2bin --size $(size) $< $@
 
@@ -1140,7 +1164,7 @@ $(SRC)/CMD/FDISK/FDBOOT.INC: $(SRC)/CMD/FDISK/FDBOOT.BIN scripts/dbof
 	ln -sf FDBOOT.INC $(@D)/fdboot.inc
 
 # The bootable floppy images (decisions 5 and 12).
-CORE := $(addprefix $(SRC)/,BOOT/MSBOOT.BIN BIOS/IO.SYS DOS/MSDOS.SYS CMD/COMMAND/COMMAND.COM)
+CORE := $(addprefix $(SRC)/,BOOT/MSBOOT.BIN BIOS/IO.SYS DOS/GRDOS.SYS CMD/COMMAND/COMMAND.COM)
 
 # Each image holds the files of its format, FILES_360 and so on. The list
 # of names each must have, in order, is image/files-FORMATk.txt: make
@@ -1152,7 +1176,7 @@ $(BUILD)/gr-dos-$(1)k.img: $(CORE) $(FILES_$(1)) scripts/mkimage scripts/check-i
 
 $(BUILD)/manifest-$(1)k.txt: $(BUILD)/gr-dos-$(1)k.img image/files-$(1)k.txt scripts/image-manifest
 	scripts/image-manifest $$< > $$@.tmp
-	printf '%s\n' IO.SYS MSDOS.SYS COMMAND.COM $(notdir $(FILES_$(1))) | cmp -s - image/files-$(1)k.txt \
+	printf '%s\n' IO.SYS GRDOS.SYS COMMAND.COM $(notdir $(FILES_$(1))) | cmp -s - image/files-$(1)k.txt \
 	  || { echo "FILES_$(1) is not image/files-$(1)k.txt" >&2; exit 1; }
 	awk '{ print $$$$NF }' $$@.tmp | cmp -s - image/files-$(1)k.txt \
 	  || { echo "$$<: not the files of image/files-$(1)k.txt" >&2; exit 1; }
@@ -1458,3 +1482,24 @@ $(TESTS)/fc-reference.img: $(CORE) $(PROGRAMS) $(TESTS)/fc-reference/FC.EXE $(TE
 $(TESTS)/sys-%k.img: $(CORE) $(PROGRAMS) $(TESTS)/autoexec-sys-%k/AUTOEXEC.BAT $(SYS_FILES) scripts/mkimage \
 	scripts/check-image
 	scripts/mkimage $@ $(SRC) $(PROGRAMS) $(TESTS)/autoexec-sys-$*k/AUTOEXEC.BAT $(SYS_FILES)
+
+# test-sys-upgrade's disks: the one it boots, which runs SYS B:, and B:, a
+# system disk of the reference build (MS-DOS 4.00: boot sector, IO.SYS,
+# MSDOS.SYS and COMMAND.COM), with an AUTOEXEC.BAT and the user's file.
+$(TESTS)/sys-upgrade-files/AUTOEXEC.BAT: tests/sys-upgrade/sys.bat
+	mkdir -p $(@D)
+	sed 's/$$/\r/' $< > $@
+
+$(TESTS)/sys-upgrade-files/KEEP.TXT:
+	mkdir -p $(@D)
+	printf 'Kept by SYS (issue #126).\r\n' > $@
+
+$(TESTS)/sys-upgrade.img: $(CORE) $(PROGRAMS) $(TESTS)/sys-upgrade-files/AUTOEXEC.BAT scripts/mkimage \
+	scripts/check-image
+	scripts/mkimage $@ $(SRC) $(PROGRAMS) $(TESTS)/sys-upgrade-files/AUTOEXEC.BAT
+
+$(TESTS)/sys-upgrade-b.img: msdos-core $(TESTS)/files/bootb.bat $(TESTS)/sys-upgrade-files/KEEP.TXT \
+	scripts/mkimage scripts/check-image
+	mkdir -p $(TESTS)/sys-upgrade-b
+	cp $(TESTS)/files/bootb.bat $(TESTS)/sys-upgrade-b/AUTOEXEC.BAT
+	scripts/mkimage $@ $(MSDOS_SRC) $(TESTS)/sys-upgrade-b/AUTOEXEC.BAT $(TESTS)/sys-upgrade-files/KEEP.TXT

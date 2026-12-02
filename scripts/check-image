@@ -8,7 +8,7 @@ use List::Util qw( first pairkeys pairvalues );
 
 =head1 SYNOPSIS
 
- scripts/check-image [--format 2880|1440|1200|720|360] IMAGE IO.SYS MSDOS.SYS
+ scripts/check-image [--format 2880|1440|1200|720|360] IMAGE IO.SYS KERNEL
 
 =head1 DESCRIPTION
 
@@ -30,13 +30,18 @@ C<24h>) is C<00h>;
 
 =item *
 
-the first two root directory entries are F<IO.SYS> and F<MSDOS.SYS>, with
+the boot sector names F<IO.SYS> and a kernel, F<GRDOS.SYS> for GR-DOS
+(issue #126) or F<MSDOS.SYS> for MS-DOS 4.00, which is KERNEL's name;
+
+=item *
+
+the first two root directory entries are F<IO.SYS> and the kernel, with
 the system attribute, and their contents are the given files;
 
 =item *
 
 F<IO.SYS> starts at the first cluster of the data area and both files
-occupy contiguous clusters, F<MSDOS.SYS> directly after F<IO.SYS>.
+occupy contiguous clusters, the kernel directly after F<IO.SYS>.
 
 =back
 
@@ -90,7 +95,7 @@ sub fat12 ($fat, $n) {
 }
 
 sub main (@args) {
-  my $usage = "usage: $0 [--format 2880|1440|1200|720|360] IMAGE IO.SYS MSDOS.SYS\n";
+  my $usage = "usage: $0 [--format 2880|1440|1200|720|360] IMAGE IO.SYS KERNEL\n";
   my $format;
   if(@args && $args[0] eq '--format') {
     shift @args;
@@ -114,6 +119,13 @@ sub main (@args) {
   my $drive = ord substr($img, 0x24, 1);
   die sprintf "%s: boot drive number is %02Xh, not 00h\n", $path, $drive if $drive;
 
+  # The names the boot sector looks for: IO.SYS, then the kernel's.
+  my($kernel) = substr($img, 0, 512) =~ /IO      SYS([A-Z]{1,8} *SYS)/
+    or die "$path: the boot sector names no system files\n";
+  (my $kernel_name = $kernel) =~ s/ +SYS\z/.SYS/;
+  my $given = uc((split m{/}, $expect[1])[-1]);
+  die "$path: the boot sector loads $kernel_name, not $given\n" unless $given eq $kernel_name;
+
   my @names = pairkeys @bpb;
   my %got;
   @got{@names} = unpack join(' ', pairvalues @bpb), substr($img, 11, 19);
@@ -134,7 +146,7 @@ sub main (@args) {
   for my $i (0, 1) {
     my $entry = substr $img, $root_at + 32 * $i, 32;
     my($name, $attr, $start, $size) = unpack 'a11 C x14 v V', $entry;
-    my $want = $i ? 'MSDOS   SYS' : 'IO      SYS';
+    my $want = $i ? $kernel : 'IO      SYS';
     die "$path: root directory entry $i is '$name', not '$want'\n" unless $name eq $want;
     die "$path: $want has no system attribute\n" unless $attr & 0x04;
     die "$path: $want starts at cluster $start, not $next\n" unless $start == $next;

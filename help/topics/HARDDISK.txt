@@ -9,7 +9,7 @@ From a floppy
   1. Run FDISK. Choose 1, Create DOS Partition, then 1, Create Primary
      DOS Partition, and answer Y to use the whole disk and make it
      active. FDISK restarts the computer; boot the floppy again.
-  2. FORMAT C: /S, which also copies IO.SYS, MSDOS.SYS and COMMAND.COM.
+  2. FORMAT C: /S, which also copies IO.SYS, GRDOS.SYS and COMMAND.COM.
   3. Copy the programs you want to a directory, and set PATH to it in
      C:\AUTOEXEC.BAT.
   Then remove the floppy and restart. Like MS-DOS 4.00, GR-DOS uses at

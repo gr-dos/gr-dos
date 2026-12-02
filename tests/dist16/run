@@ -160,7 +160,7 @@ sub github (%gh) {
 sub dist16 ($dir, @args) {
   my @opts = ('--config', "$dir/config", '--lock', "$dir/lock", '--cache', "$dir/cache",
     '--api', "file://$dir/api", '--github', "file://$dir/dl", '--raw', "file://$dir/raw",
-    '--reserved', 'IO.SYS MSDOS.SYS COMMAND.COM MORE.COM TICO.EXE');
+    '--reserved', 'IO.SYS GRDOS.SYS COMMAND.COM MORE.COM TICO.EXE');
   my $cmd = join ' ', map { quotemeta } $tool, @opts, @args;
   my $output = `$cmd 2>&1`;
   return ($? >> 8, $output);

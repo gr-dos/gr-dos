@@ -21,7 +21,7 @@ use POSIX ();
 
 =head1 DESCRIPTION
 
-Boots GR-DOS itself, its IO.SYS, MSDOS.SYS and COMMAND.COM, in DOSBox-X
+Boots GR-DOS itself, its IO.SYS, GRDOS.SYS and COMMAND.COM, in DOSBox-X
 with DOSBox-X's C<BOOT>, unlike F<scripts/run-dosbox>, which runs the
 tools on DOSBox-X's own DOS kernel.
 

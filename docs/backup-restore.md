@@ -175,7 +175,7 @@ The tests keep these behaviours of Microsoft's programs:
   with the wrong number is "out of sequence", and the key goes on with it
   anyway.
 - **What is backed up.** Every file of the source, hidden and system files
-  too, but `IO.SYS`, `MSDOS.SYS`, `IBMBIO.COM`, `IBMDOS.COM`,
+  too, but `IO.SYS`, `GRDOS.SYS`, `MSDOS.SYS`, `IBMBIO.COM`, `IBMDOS.COM`,
   `COMMAND.COM` and `CMD.EXE` in a root directory. BACKUP clears the
   archive bit of what it backs up; `/M` backs up only files that have it.
   The log (`/L`) names each file and its disk.
