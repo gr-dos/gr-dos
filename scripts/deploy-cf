@@ -64,7 +64,8 @@ record must still be exact.
 The distribution is the directory C<--dist> (default
 F<build/linux/cf>, made by C<make>): F<manifest.txt>, the files it lists,
 F<MSBOOT.BIN>, F<FDBOOT.BIN> and F<VERSION>.  C:'s root gets IO.SYS and
-MSDOS.SYS first, COMMAND.COM, and a generated F<CONFIG.SYS> (with
+the kernel first (F<GRDOS.SYS>, the name F<MSBOOT.BIN> looks for; issue
+#126), COMMAND.COM, and a generated F<CONFIG.SYS> (with
 C<INCLUDEFILE=D:\CONFIG.SYS>), F<AUTOEXEC.BAT> (with C<PATH C:\DOS>, calling
 F<D:\AUTOEXEC.BAT>) and F<GRDOS.ID>; the other files go in F<C:\DOS>.
 C: is labelled C<GRDOS-x_yy> for the distribution's F<VERSION> x.yy, in
@@ -152,13 +153,17 @@ sub load_dist ($dir) {
     push $d{files}->@*, { name => $name, data => $data, attr => $attr,
       mtime => timegm($s, $mi, $h, $da, $mo - 1, $y), utc => 1 };
   }
-  my @names = map { $_->{name} } $d{files}->@*;
-  "@names[0, 1]" eq 'IO.SYS MSDOS.SYS' or fail "$dir/manifest.txt: IO.SYS and MSDOS.SYS must come first";
-  grep { $_ eq 'COMMAND.COM' } @names or fail "$dir/manifest.txt: no COMMAND.COM";
   my $msboot = slurp("$dir/MSBOOT.BIN");
   $d{boot} = substr $msboot, -512;
   substr($d{boot}, 3, 8) eq 'MSDOS4.0' && substr($d{boot}, 510) eq "\x55\xAA" && ord(substr $d{boot}, 0x26) == 0x29
     or fail "$dir/MSBOOT.BIN: not the MS-DOS 4.00 boot sector";
+  # The kernel is the file the boot sector looks for after IO.SYS: GRDOS.SYS
+  # (issue #126), or MSDOS.SYS in a distribution from before it.
+  $d{boot} =~ /IO      SYS([A-Z]{1,8}) *SYS/ or fail "$dir/MSBOOT.BIN: names no system files";
+  $d{kernel} = "$1.SYS";
+  my @names = map { $_->{name} } $d{files}->@*;
+  "@names[0, 1]" eq "IO.SYS $d{kernel}" or fail "$dir/manifest.txt: IO.SYS and $d{kernel} must come first";
+  grep { $_ eq 'COMMAND.COM' } @names or fail "$dir/manifest.txt: no COMMAND.COM";
   my $fdboot = slurp("$dir/FDBOOT.BIN");
   length $fdboot == 2048 && substr($fdboot, 0x600 + 510, 2) eq "\x55\xAA"
     or fail "$dir/FDBOOT.BIN: not FDISK's master boot record";
@@ -383,7 +388,7 @@ sub count_files ($files) { sum0 map { is_dir($_) ? count_files($_->{children}) :
 # their order, then each subdirectory's (an entry with children, whose own
 # clusters come where it is listed). The rest of the volume is free space
 # and is not written. With $label_mtime, the root's last entry is the
-# volume label, after the files, so that IO.SYS and MSDOS.SYS stay first.
+# volume label, after the files, so that IO.SYS and the kernel stay first.
 sub volume_image ($p, $geom, $boot_tmpl, $serial, $label, $files = [], $label_mtime = undef) {
   my $csize = $p->{spc} * SECTOR;
   my $eoc = $p->{bits} == 16 ? 0xFFFF : 0xFFF;
@@ -436,9 +441,11 @@ sub serial_of ($seed) { unpack 'V', pack 'H8', sha256_hex($seed) }
 sub crlf ($text) { $text =~ s/\n/\r\n/gr }
 
 # The distribution's files that stay in C:'s root; the rest go in C:\DOS.
-my %in_root = map { $_ => 1 } qw( IO.SYS MSDOS.SYS COMMAND.COM );
+# The kernel is GRDOS.SYS (issue #126), or MSDOS.SYS in a distribution
+# from before it. grdos-deploy reads this line.
+my %in_root = map { $_ => 1 } qw( IO.SYS GRDOS.SYS MSDOS.SYS COMMAND.COM );
 
-# C:'s files: IO.SYS, MSDOS.SYS and COMMAND.COM, the generated CONFIG.SYS,
+# C:'s files: IO.SYS, the kernel and COMMAND.COM, the generated CONFIG.SYS,
 # AUTOEXEC.BAT and GRDOS.ID, and the directory DOS with the rest of the
 # distribution.
 sub system_files ($dist, $l, $disk_id, $now) {

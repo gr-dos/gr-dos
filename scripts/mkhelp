@@ -187,7 +187,7 @@ sub main (@args) {
       $documented{$f} = $t->{name};
     }
   }
-  my %core = map { $_ => 1 } qw( IO.SYS MSDOS.SYS COMMAND.COM AUTOEXEC.BAT CONFIG.SYS GRDOS.ID VERSION
+  my %core = map { $_ => 1 } qw( IO.SYS GRDOS.SYS COMMAND.COM AUTOEXEC.BAT CONFIG.SYS GRDOS.ID VERSION
     MSBOOT.BIN FDBOOT.BIN SOURCES.TXT GRDOS.HLP );
   for my $f (sort(keys %cf), sort keys %on) {
     next if $core{$f} || $dist16{$f} || $documented{$f};

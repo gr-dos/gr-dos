@@ -173,7 +173,7 @@ GR-DOS disk stays in A:, and B: holds programs and data. The image's
 drive. What a floppy carries is chosen for that use, not to fill it:
 
 - **360 KB:** frozen by issue #17. It keeps its 17 files: IO.SYS,
-  MSDOS.SYS and COMMAND.COM, the M4 utilities, TICO.EXE and AUTOEXEC.BAT.
+  the kernel (MSDOS.SYS, GRDOS.SYS since issue #126) and COMMAND.COM, the M4 utilities, TICO.EXE and AUTOEXEC.BAT.
 - **720 KB:** those, and the everyday file and disk commands: XCOPY, COMP,
   DISKCOMP, LABEL, TREE, SORT, EDLIN, PRINT, ASSIGN and RECOVER; and KEYB
   with COUNTRY.SYS and KEYBOARD.SYS (issue #23,

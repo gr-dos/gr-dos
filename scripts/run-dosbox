@@ -19,7 +19,7 @@ use File::Path qw( make_path remove_tree );
 
 Starts DOSBox-X with C:\DOS holding exactly the files of a CF install's
 C:\DOS: every file of F<CFDIR/manifest.txt> (F<build/linux/cf>) but IO.SYS,
-MSDOS.SYS and COMMAND.COM. It is for trying GR-DOS's command line tools,
+GRDOS.SYS and COMMAND.COM. It is for trying GR-DOS's command line tools,
 but on DOSBox-X's own DOS kernel and shell, not GR-DOS's: see
 F<docs/run-dosbox.md>.
 
@@ -82,7 +82,7 @@ sub spew ($path, $data) {
 }
 
 # C:\DOS's files on a CF install: the manifest's, but C:'s root files.
-my %root = map { $_ => 1 } qw( IO.SYS MSDOS.SYS COMMAND.COM );
+my %root = map { $_ => 1 } qw( IO.SYS GRDOS.SYS COMMAND.COM );
 my @files = grep { !$root{$_} } map { (split ' ')[-1] } split /\n/, slurp("$cf/manifest.txt");
 die "$cf/manifest.txt lists no files\n" unless @files;
 

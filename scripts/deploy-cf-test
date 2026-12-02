@@ -51,7 +51,8 @@ command runs;
 
 put a F<D:\CONFIG.SYS> with C<BREAK=ON> and hash again; put a stray file
 on C:, C<update> with a distribution in which a file is renamed and another
-removed, then twice with the real one; C: must have exactly the
+removed, laid out as before issue #126 with F<MSDOS.SYS> as its kernel,
+then twice with the real one, with F<GRDOS.SYS>; C: must have exactly the
 distribution's files each time, F<C:\CONFIG.SYS> must be the generated one,
 F<D:\CONFIG.SYS> must be unchanged, and the hash must not change;
 
@@ -249,11 +250,21 @@ sub label_of ($version) { sprintf '%-11s', 'GRDOS-' . ($version =~ tr/./_/r) }
 
 sub dist_version ($dir) { (split ' ', slurp("$dir/VERSION"))[0] }
 
+# The kernel of a distribution: the file its boot sector looks for after
+# IO.SYS, GRDOS.SYS (issue #126) or, before it, MSDOS.SYS.
+sub kernel_of ($dir) {
+  slurp("$dir/MSBOOT.BIN") =~ /IO      SYS([A-Z]{1,8}) *SYS/ or die "$dir/MSBOOT.BIN: no system file names\n";
+  return "$1.SYS";
+}
+
+# The 8.3 directory entry name of NAME.EXT.
+sub raw_name ($name) { my($n, $e) = split /\./, $name; sprintf '%-8s%-3s', $n, $e // '' }
+
 # C:'s label, read from the image: the boot sector's field must be the
 # label, and so must the root's only volume label entry (attribute 08h,
-# no clusters), which comes after IO.SYS and MSDOS.SYS, the first two
+# no clusters), which comes after IO.SYS and the kernel, the first two
 # entries, with IO.SYS at cluster 2.
-sub check_label ($img, $r, $version, $when) {
+sub check_label ($img, $r, $version, $when, $kernel = 'GRDOS.SYS') {
   my $want = label_of($version);
   open my $fh, '<:raw', $img or die "unable to read $img: $!";
   sysseek $fh, $r->{sys_start} * 512, 0;
@@ -270,8 +281,8 @@ sub check_label ($img, $r, $version, $when) {
   ok(substr($bs, 0x2B, 11) eq $want, "$when: C:'s boot sector has the label \"$want\"");
   ok(@labels == 1 && $e[$labels[0]]{raw} eq $want && $e[$labels[0]]{attr} == 0x08 && !$e[$labels[0]]{cluster}
     && !$e[$labels[0]]{size} && $labels[0] > 1, "$when: C:'s root has one label entry, \"$want\", after the system files");
-  ok(@e > 1 && $e[0]{raw} eq 'IO      SYS' && $e[1]{raw} eq 'MSDOS   SYS' && $e[0]{cluster} == 2,
-    "$when: IO.SYS and MSDOS.SYS are C:'s first entries, IO.SYS at cluster 2");
+  ok(@e > 1 && $e[0]{raw} eq 'IO      SYS' && $e[1]{raw} eq raw_name($kernel) && $e[0]{cluster} == 2,
+    "$when: IO.SYS and $kernel are C:'s first entries, IO.SYS at cluster 2");
 }
 
 sub c_files ($img, $r) {
@@ -279,10 +290,10 @@ sub c_files ($img, $r) {
   return join ' ', sort map { m{^::/(.*)} ? $1 : () } split /\n/, $out;
 }
 
-# IO.SYS, MSDOS.SYS, COMMAND.COM and the generated files in C:'s root, the
+# IO.SYS, the kernel, COMMAND.COM and the generated files in C:'s root, the
 # rest in C:\DOS.
 sub dist_files ($dir) {
-  my %root = map { $_ => 1 } qw( IO.SYS MSDOS.SYS COMMAND.COM );
+  my %root = map { $_ => 1 } 'IO.SYS', kernel_of($dir), 'COMMAND.COM';
   my @n = map { (split ' ')[-1] } split /\n/, slurp("$dir/manifest.txt");
   return join ' ', sort +(map { $root{$_} ? $_ : "DOS/$_" } @n), qw( AUTOEXEC.BAT CONFIG.SYS GRDOS.ID DOS/ );
 }
@@ -373,7 +384,9 @@ sub test_size ($size, $out) {
   my $hash = hash_outside_c($img, $r);
 
   # Updates: a stray file on C:, a distribution with a file renamed and
-  # one removed, then the real one twice.
+  # one removed, then the real one twice. The first is laid out as a
+  # release from before issue #126 was: its kernel is MSDOS.SYS, which its
+  # boot sector looks for, so the next update is the upgrade to GRDOS.SYS.
   spew("$out/OLD.TXT", "obsolete\r\n");
   must('mcopy', '-i', at($img, $r->{sys_start}), "$out/OLD.TXT", '::');
   must('mcopy', '-i', at($img, $r->{sys_start}), "$out/OLD.TXT", '::DOS');
@@ -383,14 +396,18 @@ sub test_size ($size, $out) {
   copy("$dist/$_", "$alt/$_") or die "copy $_: $!" for map { (split ' ')[-1] } split /\n/, slurp("$dist/manifest.txt");
   copy("$dist/$_", "$alt/$_") or die "copy $_: $!" for qw( MSBOOT.BIN FDBOOT.BIN VERSION );
   rename "$alt/MORE.COM", "$alt/MORE2.COM" or die "rename: $!";
+  rename "$alt/GRDOS.SYS", "$alt/MSDOS.SYS" or die "rename: $!";
+  my $msboot = slurp("$alt/MSBOOT.BIN");
+  $msboot =~ s/IO      SYSGRDOS   SYS/IO      SYSMSDOS   SYS/ or die "$alt/MSBOOT.BIN: no GRDOS.SYS\n";
+  spew("$alt/MSBOOT.BIN", $msboot);
   spew("$alt/VERSION", "9.99\n");
   unlink "$alt/DEBUG.COM";
-  spew("$alt/manifest.txt", join '', map { s/  MORE\.COM$/  MORE2.COM/r . "\n" } grep { !/  DEBUG\.COM$/ }
-    split /\n/, slurp("$dist/manifest.txt"));
+  spew("$alt/manifest.txt", join '', map { s/  MORE\.COM$/  MORE2.COM/r =~ s/  GRDOS\.SYS$/  MSDOS.SYS/r . "\n" }
+    grep { !/  DEBUG\.COM$/ } split /\n/, slurp("$dist/manifest.txt"));
   must($tool, 'update', '--dist', $alt, '--confirm', 'disk.img', $img);
   ok(c_files($img, $r) eq dist_files($alt), 'after an update, C: has exactly the files of the distribution (renamed, removed, stray file gone)');
   ok(hash_outside_c($img, $r) eq $hash, 'every sector outside C: is unchanged');
-  check_label($img, $r, '9.99', 'update to version 9.99');
+  check_label($img, $r, '9.99', 'update to version 9.99', 'MSDOS.SYS');
   my($rc_fsck) = run('sh', '-c', "dd if=$img of=$fsck_c bs=512 skip=$r->{sys_start} count=$r->{sys_len} status=none"
     . " && fsck.fat -n $fsck_c");
   ok($rc_fsck == 0, 'fsck.fat finds C: clean after the update');

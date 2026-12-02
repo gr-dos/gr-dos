@@ -109,8 +109,10 @@ cylinders are large. The current distribution uses 94 of C:'s clusters of
 C: is formatted afresh on every deployment. Its root directory holds the
 following, in this order:
 
-1. `IO.SYS` and `MSDOS.SYS`, the first two directory entries. IO.SYS starts
-   at cluster 2.
+1. `IO.SYS` and `GRDOS.SYS`, the first two directory entries. IO.SYS
+   starts at cluster 2. The kernel's name is the one the distribution's
+   boot sector looks for: `GRDOS.SYS`, or `MSDOS.SYS` in a distribution
+   from before issue #126 ([grdos-sys.md](grdos-sys.md)).
 2. `COMMAND.COM`, where DOS looks for it without a `SHELL=` line.
 3. `CONFIG.SYS`: `FILES=20` and `BUFFERS=20`, then the line that reads
    yours from D: ([config-include.md](config-include.md)):
@@ -302,7 +304,7 @@ Read from the MS-DOS 4.00 source, and followed by `deploy-cf`:
     must be 80h;
   - it computes CHS from the BPB's geometry and hidden sectors;
   - the first two directory entries must be named `IO      SYS` and
-    `MSDOS   SYS`;
+    `GRDOS   SYS` (`MSDOS   SYS` in MS-DOS 4.00's);
   - it loads three sectors from the first data sector (cluster 2), and
     MSLOAD follows the FAT for the rest (`BIOS/MSLOAD.ASM`).
 - **IO.SYS** (`BIOS/MSINIT.ASM`):
@@ -337,7 +339,7 @@ Read from the MS-DOS 4.00 source, and followed by `deploy-cf`:
     generated one, with `INCLUDEFILE=D:\CONFIG.SYS`. C:'s label must be
     `GRDOS-x_yy` for the distribution's version, in the boot sector and
     in the root's one volume label entry, which comes after IO.SYS and
-    MSDOS.SYS, the first two entries, with IO.SYS at cluster 2.
+    GRDOS.SYS, the first two entries, with IO.SYS at cluster 2.
   - Sentinel files go on every logical drive, with a `D:\AUTOEXEC.BAT`
     that reports to COM1. Every sector outside C: is hashed: the MBR, the
     record, the extended boot records and the logical drives.
@@ -350,9 +352,12 @@ Read from the MS-DOS 4.00 source, and followed by `deploy-cf`:
     returned.
   - Put a `D:\CONFIG.SYS` with `BREAK=ON`, and hash again. Put a stray
     file on C:, then `update` with a distribution in which a file is
-    renamed and another removed, and whose `VERSION` is 9.99: C: must then
-    be labelled `GRDOS-9_99`, and `fsck.fat` find it clean. Then `update`
-    twice with the real one, which labels it for its version again.
+    renamed and another removed, whose `VERSION` is 9.99, and whose
+    kernel is `MSDOS.SYS`, as before issue #126: C: must then be
+    labelled `GRDOS-9_99`, start with IO.SYS and MSDOS.SYS, and
+    `fsck.fat` must find it clean. Then `update` twice with the real one,
+    which labels it for its version again, with GRDOS.SYS in place of
+    MSDOS.SYS (the upgrade, [grdos-sys.md](grdos-sys.md)).
     Each time C: must hold exactly the distribution's files, and the hash
     must not change. `C:\CONFIG.SYS` must be the generated one, and
     `D:\CONFIG.SYS` unchanged.

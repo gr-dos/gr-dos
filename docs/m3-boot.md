@@ -26,15 +26,18 @@ cluster, one reserved sector, two FATs and 224 root directory entries.
    format's size, with that boot sector and no volume label. A
    label would take the first directory entry, where the boot sector
    expects `IO.SYS`.
-3. `IO.SYS` and `MSDOS.SYS` are copied first, then marked system, hidden and
-   read-only. `COMMAND.COM` and any other files follow.
+3. `IO.SYS` and the kernel are copied first, then marked system, hidden
+   and read-only. `COMMAND.COM` and any other files follow. The kernel is
+   the file the boot sector looks for: `GRDOS.SYS` for GR-DOS
+   ([grdos-sys.md](grdos-sys.md), issue #126), `MSDOS.SYS` for the
+   reference build.
 4. `scripts/check-image` checks the image size and every BPB field and the
    FAT media byte against the format (`--format`, or the one matching the
    image size). It checks the boot signature and the drive number. It
-   checks that `IO.SYS` and `MSDOS.SYS` are the first two directory entries
-   and have the system attribute. It also checks that `IO.SYS` starts at the
-   first data cluster, that `MSDOS.SYS` follows it, and that both are
-   contiguous and match the built files.
+   checks that `IO.SYS` and the kernel the boot sector names are the first
+   two directory entries and have the system attribute. It also checks
+   that `IO.SYS` starts at the first data cluster, that the kernel follows
+   it, and that both are contiguous and match the built files.
 
 The image is reproducible. File times come from `SOURCE_DATE_EPOCH`, and
 the volume serial number is that time in hex. The default is the time of

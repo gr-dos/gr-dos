@@ -1,0 +1,10 @@
+# Lines sys.bat must write to COM1: SYS replaces the system files, and
+# keeps the old MSDOS.SYS, which is moved out of the second root entry
+# (so there are three hidden files: IO.SYS, GRDOS.SYS and MSDOS.SYS).
+
+^GRDOS-TEST-BEGIN$
+^System transferred$
+^GRDOS-SYS-OK$
+^ +\d+ bytes in 3 hidden files$
+^ +\d+ bytes in 3 user files$
+^GRDOS-TEST-END$

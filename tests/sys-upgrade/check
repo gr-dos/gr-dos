@@ -1,0 +1,97 @@
+#!/usr/bin/env perl
+
+use 5.042;
+use warnings;
+
+# ABSTRACT: Check a disk of an older GR-DOS after SYS made it a GRDOS.SYS disk
+
+=head1 SYNOPSIS
+
+ tests/sys-upgrade/check IMAGE IO.SYS GRDOS.SYS MSDOS.SYS KEEP.TXT
+
+=head1 DESCRIPTION
+
+Checks F<IMAGE>, the 1.44 MB disk of an older GR-DOS that
+C<make test-sys-upgrade> ran C<SYS B:> on (issue #126):
+
+=over 4
+
+=item *
+
+its boot sector looks for F<IO.SYS> and F<GRDOS.SYS>, and its OEM name is
+still C<MSDOS4.0>;
+
+=item *
+
+the first two root directory entries are F<IO.SYS>, at cluster 2, and
+F<GRDOS.SYS>, both hidden, system and read-only, with the contents of the
+given files;
+
+=item *
+
+F<MSDOS.SYS>, the older system's kernel, is still there, unchanged, with
+its attributes: SYS moved it, and did not overwrite or delete it;
+
+=item *
+
+the user's F<KEEP.TXT> is unchanged.
+
+=back
+
+Dies with a description of the first problem found.
+
+=cut
+
+sub slurp ($path) {
+  open my $fh, '<:raw', $path or die "unable to read $path: $!\n";
+  local $/;
+  return scalar <$fh>;
+}
+
+# The contents of a file on the image, read with mtools.
+sub mread ($img, $name) {
+  open my $fh, '-|:raw', 'mtype', '-i', $img, "::$name" or die "unable to run mtype: $!\n";
+  local $/;
+  my $data = <$fh> // '';
+  close $fh or die "$img: no $name\n";
+  return $data;
+}
+
+sub main (@args) {
+  die "usage: $0 IMAGE IO.SYS GRDOS.SYS MSDOS.SYS KEEP.TXT\n" unless @args == 5;
+  my($path, $io, $grdos, $msdos, $keep) = @args;
+  my $img = slurp($path);
+
+  substr($img, 3, 8) eq 'MSDOS4.0' or die "$path: the boot sector's OEM name is not MSDOS4.0\n";
+  index(substr($img, 0, 512), 'IO      SYSGRDOS   SYS') >= 0
+    or die "$path: the boot sector does not look for IO.SYS and GRDOS.SYS\n";
+
+  my($bps, $reserved, $nfats, $nroot, $spf) = unpack 'v x v C v x3 v', substr $img, 11, 13;
+  my $root = substr $img, ($reserved + $nfats * $spf) * $bps, $nroot * 32;
+  my @entries;
+  for(my $i = 0; $i < length $root && ord substr($root, $i, 1); $i += 32) {
+    my($name, $attr, $cluster) = unpack 'a11 C x14 v', substr $root, $i, 32;
+    push @entries, { name => $name, attr => $attr, cluster => $cluster } unless ord $name == 0xE5;
+  }
+  my @first = map { $_->{name} } @entries[0, 1];
+  "@first" eq 'IO      SYS GRDOS   SYS'
+    or die "$path: the root starts with '$first[0]' and '$first[1]', not IO.SYS and GRDOS.SYS\n";
+  $entries[0]{cluster} == 2 or die "$path: IO.SYS starts at cluster $entries[0]{cluster}, not 2\n";
+  for my $e (@entries[0, 1]) {
+    ($e->{attr} & 0x07) == 0x07 or die sprintf "%s: %s has attributes %02Xh, not hidden, system and read-only\n",
+      $path, $e->{name}, $e->{attr};
+  }
+  my($old) = grep { $_->{name} eq 'MSDOS   SYS' } @entries;
+  $old or die "$path: MSDOS.SYS is gone\n";
+  ($old->{attr} & 0x07) == 0x07 or die sprintf "%s: MSDOS.SYS has attributes %02Xh, not hidden, system and read-only\n",
+    $path, $old->{attr};
+
+  mread($path, 'IO.SYS') eq slurp($io) or die "$path: IO.SYS differs from $io\n";
+  mread($path, 'GRDOS.SYS') eq slurp($grdos) or die "$path: GRDOS.SYS differs from $grdos\n";
+  mread($path, 'MSDOS.SYS') eq slurp($msdos) or die "$path: MSDOS.SYS was changed\n";
+  mread($path, 'KEEP.TXT') eq slurp($keep) or die "$path: KEEP.TXT was changed\n";
+  say "$path: IO.SYS and GRDOS.SYS installed; MSDOS.SYS and KEEP.TXT kept";
+  return 0;
+}
+
+exit main(@ARGV);

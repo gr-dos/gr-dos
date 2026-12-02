@@ -1,0 +1,102 @@
+GR-DOS's kernel file is GRDOS.SYS, not MSDOS.SYS (issue #126,
+docs/grdos-sys.md). IO.SYS is unchanged: it loads the kernel from the
+start cluster of the second root directory entry, whatever its name.
+
+- The boot sector (MSBOOT) requires the first two root directory entries
+  to be IO.SYS and GRDOS.SYS. Its OEM name stays "MSDOS4.0": IO.SYS
+  trusts the BPB only with that signature. FORMAT and SYS write this
+  boot sector (INC/BOOT.INC).
+- SYS copies IO.SYS and GRDOS.SYS. A second root entry that is not
+  GRDOS.SYS, such as an older GR-DOS's or MS-DOS's MSDOS.SYS, is moved
+  out of the way, as SYS always did with any other file there: it is
+  kept, not overwritten or deleted.
+- FORMAT /S copies IO.SYS, GRDOS.SYS and COMMAND.COM.
+- BACKUP leaves GRDOS.SYS out of a backup of a root directory, as it does
+  IO.SYS and MSDOS.SYS.
+
+The names are the same length as before, so no code or data moves.
+
+Applied to a copy of v4.0/src before it is converted to CRLF (Makefile,
+PATCHES). `make check` builds without it.
+
+--- a/BOOT/MSBOOT.ASM
++++ b/BOOT/MSBOOT.ASM
+@@ -502,7 +502,7 @@
+ DOS	DB	"IBMDOS  COM"
+ 	ELSE
+ BIO	DB	"IO      SYS"
+-DOS	DB	"MSDOS   SYS"
++DOS	DB	"GRDOS   SYS"
+ 	ENDIF
+ 
+ Free	EQU (cbSec - 4) - ($-$start)		;AC000;
+--- a/CMD/BACKUP/BACKUP.C
++++ b/CMD/BACKUP/BACKUP.C
+@@ -1943,6 +1943,7 @@
+ #if ! IBMCOPYRIGHT
+ 	    strcmp(dta.file_name,"IO.SYS")      == SAME ||      /*;AN000;1*/
+ 	    strcmp(dta.file_name,"MSDOS.SYS")   == SAME ||      /*;AN000;1*/
++	    strcmp(dta.file_name,"GRDOS.SYS")   == SAME ||      /* GR-DOS */
+ #endif
+ 	    strcmp(dta.file_name,"COMMAND.COM") == SAME ||      /*;AN000;1*/
+ 	    strcmp(dta.file_name,"CMD.EXE")     == SAME         /*;AN000;1*/
+--- a/CMD/FORMAT/FORMAT.ASM
++++ b/CMD/FORMAT/FORMAT.ASM
+@@ -1119,7 +1119,7 @@
+ 
+ 
+ ;****************************************
+-;Copy IO.SYS, MSDOS.SYS and COMMAND.COM into data area.
++;Copy IO.SYS, GRDOS.SYS and COMMAND.COM into data area.
+ ; Carry set if problems
+ 
+ READDOS:
+--- a/CMD/FORMAT/MSFOR.ASM
++++ b/CMD/FORMAT/MSFOR.ASM
+@@ -159,7 +159,7 @@
+ DosFile db	"x:\IBMDOS.COM", 0
+ 	ELSE
+ BiosFile db	"x:\IO.SYS", 0
+-DosFile db	"x:\MSDOS.SYS", 0
++DosFile db	"x:\GRDOS.SYS", 0
+ 	ENDIF
+ 
+ Dummy_Label db	"NO NAME    "
+@@ -1238,7 +1238,7 @@
+ dosFilename db	"x:\ibmdos.com",0
+ 	else
+ biosFilename db "x:\io.sys",0
+-dosFilename db	"x:\msdos.sys",0
++dosFilename db	"x:\grdos.sys",0
+ 	endif
+ 
+ data	ends
+--- a/CMD/SYS/SYS1.ASM
++++ b/CMD/SYS/SYS1.ASM
+@@ -24,7 +24,7 @@
+ DOSName 		DB   "A:\IBMDOS.COM",0 ; z string for target name
+ ELSE
+ BIOSName		DB   "A:\IO.SYS",0
+-DOSName 		DB   "A:\MSDOS.SYS",0
++DOSName 		DB   "A:\GRDOS.SYS",0
+ ENDIF
+ 
+ SourceBIOSName		LABEL WORD
+@@ -47,7 +47,7 @@
+ IF IBMCOPYRIGHT
+ SourceDOS		DB   "\IBMDOS.COM",0
+ ELSE
+-SourceDOS		DB   "\MSDOS.SYS",0
++SourceDOS		DB   "\GRDOS.SYS",0
+ ENDIF
+ 
+ IF  IBMCOPYRIGHT
+@@ -238,7 +238,7 @@
+ FCBDOS			DB   "IBMDOS  COM"
+ FCBBIO			DB   "IBMBIO  COM"
+ ELSE
+-FCBDOS			DB   "MSDOS   SYS"
++FCBDOS			DB   "GRDOS   SYS"
+ FCBBIO			DB   "IO      SYS"
+ ENDIF
+ 

@@ -1,4 +1,4 @@
-# CHKDSK B: of the disk in sys.bat's drive B: (IO.SYS, MSDOS.SYS and the
+# CHKDSK B: of the disk in sys.bat's drive B: (IO.SYS, GRDOS.SYS and the
 # label are hidden).
 
 ^ +1213952 bytes total disk space$
