@@ -5,15 +5,19 @@ Group: command
 Files: MEM.EXE
 
 Syntax
-  MEM [/PROGRAM | /DEBUG] [/HUMAN]
+  MEM [/PROGRAM | /DEBUG | /CLASSIFY] [/HUMAN] [/PAGE]
 
   /PROGRAM     Lists what is in memory, block by block, with its address,
                name, size and type: the parts of DOS, each program and its
                environment, and the free blocks.
   /DEBUG       As /PROGRAM, and lists the device drivers too, and the
                EMS handles when there is expanded memory.
+  /CLASSIFY    Adds the memory up by what uses it, a line each: DOS
+               itself, each device driver, each program with its
+               environment, and what is free. /C is the same.
   /HUMAN       Shows the totals in KiB, MiB or GiB, as DF -H does,
                rather than in bytes.
+  /PAGE        Waits for a key after each screen. /P is the same.
 
 Examples
   MEM
@@ -23,12 +27,40 @@ Examples
     Lists the programs in memory, a screen at a time.
   MEM /HUMAN
     Shows the totals as 640.0KiB, 575.4KiB and so on.
+  MEM /C /P
+    Shows what each driver and resident program costs, a screen at a
+    time: where to look when a program no longer fits in memory.
 
 Notes
   Sizes are in bytes, and the addresses and sizes of the lists in hex.
   MEM also shows the total and free expanded (EMS) memory, when an EMS
   driver is loaded, and the extended memory of an AT or later. Only one
-  of /PROGRAM and /DEBUG may be given.
+  of /PROGRAM, /DEBUG and /CLASSIFY may be given.
+
+  /CLASSIFY's lines have a name, the bytes in all, in conventional and
+  in upper memory, each with the nearest KiB, as (nK), and a type:
+    SYSTEM, Vectors, BIOS data: the first 1792 bytes of memory.
+    IO and MSDOS, System Program: IO.SYS and the kernel.
+    A driver's name, DEVICE= or IFS=: a driver CONFIG.SYS loaded.
+    SYSTEM, FILES=, FCBS=, BUFFERS=, LASTDRIVE=, STACKS=: what those
+    settings of CONFIG.SYS cost; System Data is the rest of that block.
+    A program's name, Program: a resident program (COMMAND too), with
+    its environment and whatever else it allocated.
+    ?XXXX, Unknown owner: blocks whose owner, segment XXXX, is not a
+    program DOS loaded. MEM does not guess whose they are.
+    Free: the free blocks, and MEM's own, free again when it ends.
+  A block counts with the 16 bytes of its header, so the lines add up
+  to Conventional's total: the memory the BIOS gave DOS ("bytes
+  available"). The largest free conventional memory block is what one
+  program could get; the free memory may be in several pieces.
+
+  MS-DOS 4 has no upper memory. The Upper Memory column counts blocks
+  that a memory manager has linked to DOS's chain above conventional
+  memory, as MS-DOS 5 does; without one it is all zeros.
+
+  /PAGE waits only when the output is the screen, or another device,
+  not a file or a pipe. /CLASSIFY and /PAGE are GR-DOS additions,
+  after the MEM of MS-DOS 5 and 6, whose lines are not the same.
 
   With /HUMAN, a total below 1 KiB is in bytes (512B); a larger one has
   one decimal, rounded up, in KiB, MiB or GiB (1 KiB is 1024 bytes),

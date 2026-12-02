@@ -1,0 +1,513 @@
+#!/usr/bin/env perl
+
+use 5.042;
+use warnings;
+use File::Basename qw( dirname );
+
+# ABSTRACT: Test MEM /CLASSIFY and /PAGE on a CF install's disk image
+
+=head1 SYNOPSIS
+
+ scripts/mem-classify-test MCBDUMP.COM MEMFIX.COM LOWMEM.COM OUTDIR [SCENARIO...]
+
+=head1 DESCRIPTION
+
+Tests GR-DOS's C<MEM /CLASSIFY> and C</PAGE> (issue #124, C<HELP MEM>),
+and that C<MEM>, C<MEM /PROGRAM> and C<MEM /DEBUG> are as they were, on a
+512 MB CF install made by F<scripts/deploy-cf> in C<OUTDIR>, never on a
+block device.  Each scenario writes its own F<C:\CONFIG.SYS> and
+F<D:\AUTOEXEC.BAT>, which sends its output to COM1 with C<CTTY AUX>, with mtools and boots a copy of the image in QEMU
+(F<scripts/hd-boot-test>).  Its F<AUTOEXEC.BAT> first loads what the
+scenario leaves in memory, with F<MEMFIX.COM> (F<tests/mem-classify/memfix.asm>)
+under the names of the programs it stands for, then writes to COM1:
+
+=over 4
+
+=item *
+
+DOS's memory control blocks as they are (F<MCBDUMP.COM>,
+F<tests/mem-classify/mcbdump.asm>);
+
+=item *
+
+C<MEM /CLASSIFY>, C<MEM>, C<MEM /PROGRAM> and C<MEM /DEBUG>, and whatever
+else the scenario runs.
+
+=back
+
+The blocks are classified here, by the rules of F<docs/mem-classify.md>,
+and every line of C<MEM /CLASSIFY> must be what they give: each module's
+name, type and bytes of conventional and upper memory, the bytes free, the
+summary and the largest free blocks.  The lines must add up, and the KiB
+be the bytes' nearest.  C<MEM>'s own blocks, and MCBDUMP's, count as free,
+so the two see the same memory.  C<MEM /PROGRAM> must list every block at
+its address with its size, as before, and C<MEM>'s summary agree with
+INT 12h's size.  Each scenario then names the lines it is there for.
+
+The scenarios: C<plain>, a bare CONFIG.SYS; C<config>, with FILES=,
+FCBS=, BUFFERS=, LASTDRIVE=, STACKS=, two DEVICE= drivers and two
+INSTALL=ed programs, where the switches and C</PAGE> are tested too;
+C<tsr>, with resident programs, one without its environment, and a large
+environment; C<fragment>, with free memory in two pieces and a block
+whose owner is no program; C<low256>, a machine of 256 KB (a master boot
+record, F<LOWMEM.COM>, that sets the BIOS's memory size); C<upper>, with
+upper memory linked to DOS's chain as MS-DOS 5 does it; and C<unmanaged>,
+with memory DOS's chain does not reach.  With SCENARIOs, only those run.
+
+=cut
+
+my $root = dirname(dirname(__FILE__));
+my $tool = "$root/scripts/deploy-cf";
+my $failed = 0;
+
+sub ok ($cond, $what) {
+  $cond = !!$cond;
+  say $cond ? "ok - $what" : "NOT OK - $what";
+  $failed++ unless $cond;
+  return $cond;
+}
+
+sub slurp ($path) {
+  open my $fh, '<:raw', $path or die "unable to read $path: $!";
+  local $/;
+  return scalar <$fh>;
+}
+
+sub spew ($path, $data) {
+  open my $fh, '>:raw', $path or die "unable to write $path: $!";
+  print $fh $data;
+  close $fh or die "unable to write $path: $!";
+}
+
+sub must (@cmd) {
+  system(@cmd) == 0 or die "failed: @cmd\n";
+}
+
+sub at ($img, $lba) { "$img\@\@" . $lba * 512 }
+
+sub dos (@lines) { join '', map { "$_\r\n" } @lines }
+
+# The types' texts, MEM's messages.
+my %type_of = (D => 'DEVICE=', I => 'IFS=', B => 'BUFFERS=', F => 'FILES=', L => 'LASTDRIVE=',
+  S => 'STACKS=', T => 'INSTALL=', X => 'FCBS=');
+
+# The first 8 bytes of $bytes up to a blank or control character.
+sub name_of ($bytes) {
+  my $name = '';
+  for my $c (unpack 'C8', $bytes) {
+    last if $c <= 0x20 || $c == 0x7F;
+    $name .= chr $c;
+  }
+  return $name;
+}
+
+# MCBDUMP's output: { psp, kb, sysvars, first, blocks => [ { seg, raw, entries => [...], before => raw } ] }.
+sub parse_dump ($text) {
+  my %d;
+  @d{qw( psp kb sysvars first )} = map { hex } $text =~ /^MCBDUMP PSP (\w{4}) KB (\w{4}) SYSVARS (\w{4}) FIRST (\w{4})$/m
+    or return;
+  $text =~ /^MCBDUMP END$/m or return;
+  for my $line (split /\n/, $text) {
+    my($kind, $seg, $hex) = $line =~ /^([MEO]) ([0-9A-F]{4})((?: [0-9A-F]{2}){16})$/ or next;
+    my $raw = pack 'C*', map { hex } split ' ', $hex;
+    if($kind eq 'M') {
+      push $d{blocks}->@*, { seg => hex $seg, raw => $raw, entries => [] };
+    } elsif($kind eq 'E') {
+      push $d{blocks}[-1]{entries}->@*, { seg => hex $seg, raw => $raw };
+    } else {
+      $d{blocks}[-1]{before} = $raw;
+    }
+  }
+  return \%d;
+}
+
+# What MEM /CLASSIFY must show of the dump: the modules in order, each
+# [name, type, conventional, upper]; the bytes free and the largest free
+# block, [conventional, upper]; whether there is upper memory; whether the
+# chain is damaged.
+sub classify ($d) {
+  my $top = $d->{kb} >= 1024 ? 0xFFFF : $d->{kb} * 64;
+  my(@modules, %index);
+  my $add = sub ($name, $type, $key, $bytes, $upper) {
+    return unless $bytes;
+    my $i = $index{"$name\0$type\0$key"} //= do { push @modules, [$name, $type, 0, 0]; $#modules };
+    $modules[$i][2 + $upper] += $bytes;
+  };
+  $add->('SYSTEM', 'Vectors, BIOS data', 0, 0x700, 0);
+  $add->('IO', 'System Program', 0, ($d->{sysvars} - 0x70) * 16, 0);
+  $add->('MSDOS', 'System Program', 0, ($d->{first} - $d->{sysvars}) * 16, 0);
+
+  my(@free, @largest, @run) = ((0, 0), (0, 0), (0, 0));
+  @free = (0, 0); @largest = (0, 0); @run = (0, 0);
+  my($have_upper, $damaged, $end) = (0, 0, $d->{first});
+  for my $b ($d->{blocks}->@*) {
+    my($sig, $owner, $paras, $name) = unpack 'a v v x3 a8', $b->{raw};
+    my $seg = $b->{seg};
+    if($sig ne 'M' && $sig ne 'Z') {
+      $damaged = 1;
+      last;
+    }
+    my $next = $seg + $paras + 1;
+    my $upper = $seg >= $top ? 1 : 0;
+    my $bytes = ($paras + 1) * 16;
+    my $over = !$upper && $next > $top ? ($next - $top) * 16 : 0;
+    $bytes -= $over;
+    $have_upper = 1 if $upper || $over;
+    if($owner == 0 || $owner == $d->{psp}) {
+      $free[$upper] += $bytes;
+      if($over) {
+        $free[1] += $over;
+        $run[0] += $bytes / 16 - ($run[0] ? 0 : 1);
+        $run[1] = $over / 16;
+      } else {
+        $run[$upper] += $paras + ($run[$upper] ? 1 : 0);
+      }
+      $largest[$_] < $run[$_] * 16 and $largest[$_] = $run[$_] * 16 for 0, 1;
+      $run[0] = 0 if $over;
+    } else {
+      @run = (0, 0);
+      if($owner == 8) {
+        unless($upper && $name =~ /^SC/) {
+          my $rest = $bytes;
+          my $at = $seg + 1;
+          for my $e ($over ? () : $b->{entries}->@*) {
+            my($id, $eseg, $esize, $ename) = unpack 'a v v x3 a8', $e->{raw};
+            last unless $e->{seg} == $at && $eseg == $at + 1 && $at + 1 + $esize <= $next && $id =~ /^[A-Z]$/;
+            my $type = $type_of{$id} // 'System Data';
+            my $named = $id eq 'D' || $id eq 'I';
+            $add->($named && length name_of($ename) ? name_of($ename) : 'SYSTEM', $type, $named ? $at : 0,
+              ($esize + 1) * 16, $upper);
+            $rest -= ($esize + 1) * 16;
+            $at += $esize + 1;
+          }
+          $add->('SYSTEM', 'System Data', 0, $rest, $upper);
+        }
+      } else {
+        my($bsig, $bowner, $bname) = unpack 'a v x5 a8', $b->{before} // '';
+        my $program = defined $bsig && $bsig =~ /^[MZ]$/ && $bowner == $owner;
+        my $pname = $program ? name_of($bname) : '';
+        $pname = sprintf '?%04X', $owner unless length $pname;
+        my $type = $program ? 'Program' : 'Unknown owner';
+        $add->($pname, $type, $owner, $bytes, $upper);
+        $add->($pname, $type, $owner, $over, 1);
+      }
+    }
+    $end = $next;
+    last if $sig eq 'Z';
+  }
+  push @modules, ['', 'Not managed by DOS', ($top - $end) * 16, 0] if $end < $top;
+  return { modules => \@modules, free => \@free, largest => \@largest, upper => $have_upper, damaged => $damaged,
+    top => $top };
+}
+
+# A size as MEM writes it: the bytes and the nearest KiB.
+sub size_re { qr/ *(\d+) +\((\d+)K\)/ }
+
+# MEM /CLASSIFY's lines: { modules => [[name, type, conv, upper]], free, summary => { name => [total, used, free] },
+# largest => { conventional, upper } }, and what is wrong with them.
+sub parse_classify ($text) {
+  my(%c, @wrong);
+  my $size = size_re();
+  my $kib = sub ($bytes, $k, $where) {
+    push @wrong, "$where: $bytes bytes is not ${k}K" unless $k == int(($bytes + 512) / 1024);
+  };
+  my($table, $summary) = $text =~ /^Modules using memory below 1 MB:\n\n  Name +Total +Conventional +Upper Memory +Type\n[ \xC4]+\n(.*?)\n\nMemory Summary:\n\n  Type of Memory +Total +Used +Free\n[ \xC4]+\n(.*?)\n\n/ms
+    or return (undef, ['no MEM /CLASSIFY table']);
+  for my $line (split /\n/, $table) {
+    my($name, $t, $tk, $cv, $ck, $u, $uk, $type) = $line =~ /^  (.{8}) $size $size $size(?:  (.*))?$/
+      or do { push @wrong, "not a module's line: $line"; next };
+    push @wrong, "longer than 79 columns: $line" if length $line > 79;
+    $name =~ s/ +$//;
+    $type //= '';
+    $kib->($t, $tk, $line), $kib->($cv, $ck, $line), $kib->($u, $uk, $line);
+    push @wrong, "the total is not conventional and upper: $line" unless $t == $cv + $u;
+    if($name eq 'Free' && $type eq '') { $c{free} = [$cv, $u] }
+    else { push $c{modules}->@*, [$name, $type, $cv, $u] }
+  }
+  push @wrong, 'no Free line' unless $c{free};
+  for my $line (split /\n/, $summary) {
+    my($name, $t, $tk, $u, $uk, $f, $fk) = $line =~ /^  (\S.{15}) $size $size $size$/
+      or do { push @wrong, "not a summary line: $line"; next };
+    $name =~ s/ +$//;
+    $kib->($t, $tk, $line), $kib->($u, $uk, $line), $kib->($f, $fk, $line);
+    push @wrong, "the total is not used and free: $line" unless $t == $u + $f;
+    $c{summary}{$name} = [$t, $u, $f];
+  }
+  if(my($b, $k) = $text =~ /^  Largest free conventional memory block $size$/m) {
+    $kib->($b, $k, 'largest conventional');
+    $c{largest}{conventional} = $b;
+  }
+  if(my($b, $k) = $text =~ /^  Largest free upper memory block $size$/m) {
+    $kib->($b, $k, 'largest upper');
+    $c{largest}{upper} = $b;
+  }
+  return (\%c, \@wrong);
+}
+
+# The part of the serial output after the line "== $title", up to the next "== " line.
+sub section ($serial, $title) {
+  my($text) = $serial =~ /^== \Q$title\E\n(.*?)(?=^== |^GRDOS-TEST-END$)/ms;
+  return $text;
+}
+
+my $base_config = ['FILES=20', 'BUFFERS=20'];
+my $keys = 'x' x 40;
+
+# Each scenario: C:\CONFIG.SYS's lines, the commands that set memory up
+# (D:\NAME is MEMFIX under that name), the memory size in KB (LOWMEM.COM),
+# further sections to run, and a check of the result:
+# check($say_ok, $classified, $expected, $dump, $serial).
+my %scenarios = (
+  plain => {
+    config => ['BREAK=OFF'],
+    check  => sub ($ok, $c, $x, $d, $serial) {
+      $ok->(!grep({ $_->[3] } $c->{modules}->@*) && $c->{free}[1] == 0 && !defined $c->{largest}{upper},
+        'no upper memory: none used, none free, no largest upper block');
+      $ok->($c->{summary}{Upper} && !grep({ $_ } $c->{summary}{Upper}->@*), 'the summary\'s Upper line is zeros');
+      $ok->(scalar(grep { $_->[0] eq 'COMMAND' && $_->[1] eq 'Program' } $c->{modules}->@*), 'COMMAND is a program');
+    },
+  },
+  config => {
+    config => ['FILES=40', 'FCBS=8,4', 'BUFFERS=30', 'LASTDRIVE=Z', 'STACKS=9,256',
+      'DEVICE=C:\DOS\DISPLAY.SYS CON=(EGA,437,1)', 'DEVICE=C:\DOS\PRINTER.SYS LPT1=(4201,437,1)',
+      'INSTALL=C:\DOS\FASTOPEN.EXE C:', 'INSTALL=C:\DOS\SHARE.EXE'],
+    extra  => [
+      ['mem /c', 'mem /c'], ['MEM /CLASSIFY', 'MEM /CLASSIFY'], ['MEM /C /HUMAN', 'MEM /C /HUMAN'],
+      ['MEM /HUMAN /CLASSIFY', 'MEM /HUMAN /CLASSIFY'],
+      ['MEM /C /PROGRAM', 'MEM /C /PROGRAM'], ['MEM /DEBUG /C', 'MEM /DEBUG /C'], ['MEM /C /CLASSIFY', 'MEM /C /CLASSIFY'],
+      ['MEM /P /PAGE', 'MEM /P /PAGE'], ['MEM /CL', 'MEM /CL'], ['MEM /PA', 'MEM /PA'],
+      ['MEM /C /P', 'MEM /C /P <D:\KEYS.IN'], ['MEM /PAGE /CLASSIFY', 'MEM /PAGE /CLASSIFY <D:\KEYS.IN'],
+      ['MEM /DEBUG /P', 'MEM /DEBUG /P <D:\KEYS.IN'], ['MEM /P', 'MEM /P <D:\KEYS.IN'],
+      ['MEM /P /HUMAN /PROGRAM', 'MEM /P /HUMAN /PROGRAM <D:\KEYS.IN'],
+      ['MEM /C /P TO A FILE', 'MEM /C /P >D:\OUT.TXT', 'TYPE D:\OUT.TXT'],
+    ],
+    check  => sub ($ok, $c, $x, $d, $serial) {
+      my %have = map { ("$_->[0] $_->[1]" => $_->[2]) } $c->{modules}->@*;
+      $ok->(($have{$_} // 0) > 0, "a line for $_") for 'DISPLAY DEVICE=', 'PRINTER DEVICE=', 'FASTOPEN Program',
+        'SHARE Program', 'SYSTEM FILES=', 'SYSTEM FCBS=', 'SYSTEM BUFFERS=', 'SYSTEM LASTDRIVE=',
+        'SYSTEM STACKS=', 'SYSTEM System Data', 'COMMAND Program', 'IO System Program', 'MSDOS System Program';
+      $ok->($have{'SYSTEM Vectors, BIOS data'} == 0x700, 'the vectors and BIOS data are 1792 bytes');
+      # The same lines, however the switch is written.
+      my $plain = section($serial, 'MEM /C');
+      $ok->(defined $plain && (section($serial, $_) // '') eq $plain, "$_ is MEM /C's output")
+        for 'mem /c', 'MEM /CLASSIFY';
+      for my $t ('MEM /C /HUMAN', 'MEM /HUMAN /CLASSIFY') {
+        my $h = section($serial, $t) // '';
+        my($p) = $plain =~ /^(.*Largest free conventional memory block[^\n]*\n)/s;
+        $ok->(defined $p && index($h, $p) == 0 && scalar($h =~ /^ +\d+\.\dKiB total memory$/m),
+          "$t has MEM /C's lines, then the summary in KiB");
+      }
+      $ok->(scalar((section($serial, 'MEM /C /PROGRAM') // '') =~ m{\AToo many parameters - /PROGRAM *\n\z}), 'MEM /C /PROGRAM: too many parameters');
+      $ok->(scalar((section($serial, 'MEM /DEBUG /C') // '') =~ m{\AToo many parameters - /C *\n\z}), 'MEM /DEBUG /C: too many parameters');
+      $ok->(scalar((section($serial, 'MEM /C /CLASSIFY') // '') =~ m{\AToo many parameters - /CLASSIFY *\n\z}), 'MEM /C /CLASSIFY: too many parameters');
+      $ok->(scalar((section($serial, 'MEM /P /PAGE') // '') =~ m{\AToo many parameters - /PAGE *\n\z}), 'MEM /P /PAGE: too many parameters');
+      $ok->(scalar((section($serial, 'MEM /CL') // '') =~ m{\AInvalid switch - +/CL *\n\z}), 'MEM /CL: invalid switch');
+      $ok->(scalar((section($serial, 'MEM /PA') // '') =~ m{\AInvalid switch - +/PA *\n\z}), 'MEM /PA: invalid switch');
+      # /PAGE: the line that would fill a 25-line screen is the prompt.
+      my $prompt = "Press any key to continue . . .\n";
+      for my $t (['MEM /C /P', 'MEM /C'], ['MEM /PAGE /CLASSIFY', 'MEM /C'], ['MEM /DEBUG /P', 'MEM /DEBUG'], ['MEM /P', 'MEM'],
+          ['MEM /P /HUMAN /PROGRAM', undef]) {
+        my($paged, $whole) = map { defined $_ ? section($serial, $_) : undef } @$t;
+        my @lines = split /^/, $paged // '';
+        my @at = grep { $lines[$_] eq $prompt } 0 .. $#lines;
+        my @want = grep { $_ % 25 == 24 } 0 .. $#lines;
+        $ok->(@lines > 0 && "@at" eq "@want", "$t->[0]: a prompt after every 24 lines (" . scalar(@at) . ' of ' . scalar(@lines) . ' lines)');
+        $ok->(join('', grep { $_ ne $prompt } @lines) eq $whole, "$t->[0]: otherwise $t->[1]'s output") if defined $whole;
+      }
+      $ok->(scalar(section($serial, 'MEM /DEBUG /P') =~ /\Q$prompt\E/ && section($serial, 'MEM /C /P') =~ /\Q$prompt\E/), '/PAGE prompted at all');
+      $ok->((section($serial, 'MEM /C /P TO A FILE') // '') eq $plain, 'MEM /C /P to a file: no prompt');
+    },
+  },
+  tsr => {
+    config => [@$base_config, 'SHELL=C:\COMMAND.COM C:\ /E:2048 /P'],
+    setup  => ['SET LONGVAR1=' . ('A' x 100), 'SET LONGVAR2=' . ('B' x 100), 'SET LONGVAR3=' . ('C' x 100),
+      'D:\TSRA T 0100', 'D:\TSRB E 0400', 'D:\TSRC T 0010'],
+    check  => sub ($ok, $c, $x, $d, $serial) {
+      my %have = map { ("$_->[0] $_->[1]" => $_->[2]) } $c->{modules}->@*;
+      $ok->(($have{'TSRB Program'} // 0) == 0x401 * 16, 'TSRB, without its environment, is its 400h paragraphs and their header');
+      $ok->(($have{'TSRA Program'} // 0) > 0x101 * 16 + 16, 'TSRA is its 100h paragraphs and its environment');
+      $ok->(($have{'TSRC Program'} // 0) > 0x11 * 16 + 16, 'TSRC is its 10h paragraphs and its environment');
+      $ok->(($have{'COMMAND Program'} // 0) > 2048, 'COMMAND has its environment of 2048 bytes');
+    },
+  },
+  fragment => {
+    config => $base_config,
+    setup  => ['D:\FRAG F', 'D:\ORPHAN O'],
+    check  => sub ($ok, $c, $x, $d, $serial) {
+      my %have = map { ("$_->[0] $_->[1]" => $_->[2]) } $c->{modules}->@*;
+      $ok->(($have{'FRAG Program'} // 0) >= 0x21 * 16 + 0x81 * 16, 'FRAG has its two blocks, at least');
+      my @unknown = grep { $_->[1] eq 'Unknown owner' } $c->{modules}->@*;
+      $ok->(@unknown == 1 && $unknown[0][0] =~ /^\?[0-9A-F]{4}$/ && $unknown[0][2] == 0x41 * 16,
+        'the block whose owner is no program is ?XXXX, 1040 bytes');
+      $ok->($c->{largest}{conventional} + 1024 < $c->{free}[0], 'the largest free block is not all the free memory');
+    },
+  },
+  low256 => {
+    config => $base_config,
+    kb     => 256,
+    setup  => ['D:\TSRA T 0100'],
+    check  => sub ($ok, $c, $x, $d, $serial) {
+      $ok->($c->{summary}{Conventional}[0] == 256 * 1024, 'conventional memory is 262144 bytes');
+      $ok->(scalar($serial =~ /^ +262144 bytes available$/m), 'MEM: 262144 bytes available');
+    },
+  },
+  upper => {
+    config => $base_config,
+    kb     => 512,
+    setup  => ['D:\UMB U', 'D:\TSRA T 0100'],
+    check  => sub ($ok, $c, $x, $d, $serial) {
+      my($umb) = grep { $_->[0] eq 'UMB' } $c->{modules}->@*;
+      $ok->($umb && $umb->[3] == 0x200 * 16 && $umb->[2] > 0, 'UMB has 8192 bytes of upper memory, and conventional memory');
+      $ok->($c->{free}[1] == (0x9F00 - 0x8300) * 16, 'the free upper memory is 8300h to 9F00h');
+      $ok->(($c->{largest}{upper} // -1) == (0x9F00 - 0x8301) * 16, 'the largest free upper block is that, less its header');
+      $ok->($c->{summary}{Conventional}[0] == 512 * 1024, 'conventional memory is 524288 bytes');
+      $ok->($c->{summary}{Upper}[0] == (0x9F00 - 0x8100) * 16, 'upper memory is 8100h to 9F00h: not the 1000h bytes of the SC block');
+      $ok->(!grep({ $_->[1] ne 'Program' && $_->[3] } $c->{modules}->@*), 'only a program has upper memory');
+    },
+  },
+  unmanaged => {
+    config => $base_config,
+    kb     => 512,
+    setup  => ['D:\MEMFIX K 0280'],
+    check  => sub ($ok, $c, $x, $d, $serial) {
+      my($un) = grep { $_->[1] eq 'Not managed by DOS' } $c->{modules}->@*;
+      $ok->($un && $un->[0] eq '' && $un->[2] == 128 * 1024, '131072 bytes are not managed by DOS');
+      $ok->($c->{summary}{Conventional}[0] == 640 * 1024, 'conventional memory is 655360 bytes');
+    },
+  },
+);
+my @order = qw( plain config tsr fragment low256 upper unmanaged );
+
+sub scenario ($name, $template, $r, $fixtures, $lowmem, $out) {
+  my $s = $scenarios{$name};
+  my $dir = "$out/$name";
+  system('rm', '-rf', $dir) == 0 && mkdir $dir or die "unable to create $dir\n";
+  my $img = "$dir/disk.img";
+  must('cp', '--sparse=always', $template, $img);
+  my $c = at($img, $r->{sys_start});
+  my $d = at($img, $r->{d_start});
+  spew("$dir/CONFIG.SYS", dos($s->{config}->@*));
+  must('mcopy', '-o', '-i', $c, "$dir/CONFIG.SYS", '::CONFIG.SYS');
+
+  my @sections = (['DUMP', 'D:\MCBDUMP'], ['MEM /C', 'MEM /C'], ['MEM', 'MEM'], ['MEM /PROGRAM', 'MEM /PROGRAM'],
+    ['MEM /DEBUG', 'MEM /DEBUG'], ($s->{extra} // [])->@*);
+  spew("$dir/AUTOEXEC.BAT", dos('@ECHO OFF', 'CTTY AUX', 'ECHO GRDOS-TEST-BEGIN', ($s->{setup} // [])->@*,
+    (map { my($title, @cmds) = @$_; ("ECHO == $title", @cmds) } @sections),
+    'ECHO GRDOS-TEST-END', 'CTTY CON'));
+  spew("$dir/KEYS.IN", $keys);
+  must('mcopy', '-o', '-i', $d, "$dir/AUTOEXEC.BAT", '::AUTOEXEC.BAT');
+  must('mcopy', '-o', '-i', $d, "$dir/KEYS.IN", '::KEYS.IN');
+  must('mcopy', '-o', '-i', $d, $fixtures->{mcbdump}, '::MCBDUMP.COM');
+  must('mcopy', '-o', '-i', $d, $fixtures->{memfix}, "::$_.COM") for qw( MEMFIX TSRA TSRB TSRC FRAG ORPHAN UMB );
+  if(defined $s->{kb}) {
+    # LOWMEM.COM's code, with the memory size, as the boot code.
+    my $code = slurp($lowmem);
+    die "$lowmem: too long for a master boot record\n" if length $code > 0x1BE;
+    substr($code, 2, 2) = pack 'v', $s->{kb};
+    open my $fh, '+<:raw', $img or die "unable to write $img: $!";
+    sysseek $fh, 0, 0;
+    syswrite $fh, $code;
+    close $fh;
+  }
+  spew("$dir/expect", "^GRDOS-TEST-BEGIN\$\n^GRDOS-TEST-END\$\n");
+  my $rc = system("$root/scripts/hd-boot-test --chs 993/16/63 --timeout 180 '$img' '$dir/expect' '$dir/boot' > '$dir/boot.log' 2>&1");
+  my $serial = -f "$dir/boot/serial.txt" ? slurp("$dir/boot/serial.txt") : '';
+  my $say = sub ($cond, $what) { ok($cond, "$name: $what") };
+  unless($say->($rc == 0, 'boots and runs to the end')) {
+    print $serial =~ s/^/  | /mgr;
+    return;
+  }
+  $say->(scalar(() = $serial =~ /^MEMFIX-OK$/mg) == grep({ !/^SET / } ($s->{setup} // [])->@*) && $serial !~ /MEMFIX-FAILED/,
+    'the fixtures loaded');
+
+  my $d_ = parse_dump(section($serial, 'DUMP') // '');
+  return unless $say->($d_, 'MCBDUMP wrote the memory control blocks');
+  my $x = classify($d_);
+  my $text = section($serial, 'MEM /C') // '';
+  my($got, $wrong) = parse_classify($text);
+  print $text =~ s/^/  | /mgr =~ s/\xC4/-/gr;
+  return unless $say->($got && !@$wrong, 'MEM /C\'s lines are well formed, and add up' . join('', map { "\n    $_" } @$wrong));
+
+  my $fmt = sub ($m) { sprintf '%-8s %7d %7d  %s', $m->@[0, 2, 3, 1] };
+  my @want = map { $fmt->($_) } $x->{modules}->@*;
+  my @have = map { $fmt->($_) } $got->{modules}->@*;
+  $say->("@want" eq "@have", 'each module is what the memory control blocks give')
+    or print map { "    want: $_\n" } @want;
+  $say->("$got->{free}->@*" eq "$x->{free}->@*", "the free memory is $x->{free}[0] and $x->{free}[1] bytes");
+  $say->($got->{largest}{conventional} == $x->{largest}[0], "the largest free conventional block is $x->{largest}[0] bytes");
+  $say->(defined $got->{largest}{upper} == !!$x->{upper} && ($got->{largest}{upper} // 0) == $x->{largest}[1],
+    'the largest free upper block is ' . ($x->{upper} ? "$x->{largest}[1] bytes" : 'not shown'));
+  my @used = (0, 0);
+  $used[0] += $_->[2], $used[1] += $_->[3] for $got->{modules}->@*;
+  my $sum = $got->{summary};
+  $say->($sum->{Conventional} && "$sum->{Conventional}->@*" eq join(' ', $used[0] + $got->{free}[0], $used[0], $got->{free}[0]),
+    'the summary\'s Conventional line is the lines\' sum');
+  $say->($sum->{Upper} && "$sum->{Upper}->@*" eq join(' ', $used[1] + $got->{free}[1], $used[1], $got->{free}[1]),
+    'the summary\'s Upper line is the lines\' sum');
+  $say->($sum->{'Total below 1 MB'} && "$sum->{'Total below 1 MB'}->@*" eq
+    join(' ', map { $sum->{Conventional}[$_] + $sum->{Upper}[$_] } 0 .. 2), 'the summary\'s total is the two');
+  $say->($sum->{Conventional}[0] == $d_->{kb} * 1024, 'conventional memory is INT 12h\'s ' . $d_->{kb} * 1024 . ' bytes');
+  $say->(!$x->{damaged} && $serial !~ /Memory control blocks destroyed/, 'the chain is sound');
+
+  # MEM as it was: the summary, and /PROGRAM's and /DEBUG's block lists.
+  my $mem = section($serial, 'MEM') // '';
+  my($avail) = $mem =~ /^ +(\d+) bytes available$/m;
+  my($exec) = $mem =~ /^ +(\d+) largest executable program size$/m;
+  $say->($mem =~ /^ +\d+ bytes total memory$/m && defined $avail && defined $exec, 'MEM has its three lines');
+  if(defined $avail && defined $exec && $name ne 'unmanaged') {
+    $say->($avail == $sum->{Conventional}[0], "MEM's bytes available are MEM /C's conventional memory");
+    $say->($exec <= $got->{largest}{conventional} && $exec + 4096 > $got->{largest}{conventional},
+      "MEM's largest executable program size, $exec, is within the largest free block");
+  }
+  for my $t ('MEM /PROGRAM', 'MEM /DEBUG') {
+    my $list = section($serial, $t) // '';
+    my @missing;
+    for my $b ($d_->{blocks}->@*) {
+      my($sig, $owner, $paras) = unpack 'a v v', $b->{raw};
+      next if $owner == 0 || $owner == $d_->{psp};
+      my $line = sprintf '^  %06X  .*? %06X  ', $b->{seg} * 16, $paras * 16;
+      push @missing, $line unless $list =~ /$line/m;
+    }
+    $say->($list =~ /^  Address +Name +Size +Type *$/m && !@missing, "$t lists every block at its address, with its size"
+      . join('', map { "\n    no line $_" } @missing));
+    $say->(scalar($list =~ /^ +\d+ largest executable program size$/m), "$t ends with the summary");
+  }
+  $say->(scalar(section($serial, 'MEM /DEBUG') =~ /^ +CON +System Device Driver *$/m), 'MEM /DEBUG lists the devices');
+
+  $s->{check}->($say, $got, $x, $d_, $serial);
+  unlink $img unless $failed;
+  return;
+}
+
+sub main (@args) {
+  my($mcbdump, $memfix, $lowmem, $out, @want) = @args;
+  die "usage: $0 MCBDUMP.COM MEMFIX.COM LOWMEM.COM OUTDIR [SCENARIO...]\n" unless defined $out;
+  @want = @order unless @want;
+  $scenarios{$_} or die "no scenario $_\n" for @want;
+  my $dist = "$root/build/linux/cf";
+  -f "$dist/manifest.txt" or die "$dist: no distribution (run make)\n";
+  system('rm', '-rf', $out) == 0 && system('mkdir', '-p', $out) == 0 or die "unable to create $out\n";
+
+  my $template = "$out/template.img";
+  open my $fh, '>', $template or die "unable to create $template: $!";
+  truncate $fh, 993 * 16 * 63 * 512 or die "truncate: $!";
+  close $fh;
+  system("'$tool' provision --confirm template.img '$template' > '$out/provision.log' 2>&1") == 0
+    or die "deploy-cf provision failed: see $out/provision.log\n";
+  # The layout record, sector 1.
+  open my $rfh, '<:raw', $template or die "unable to read $template: $!";
+  sysseek $rfh, 512, 0;
+  sysread $rfh, my $rec, 512;
+  close $rfh;
+  my %r;
+  ($r{sys_start}) = $rec =~ /^system (\d+) \d+$/m;
+  ($r{d_start}) = $rec =~ /^logical \d+ (\d+) \d+$/m;
+  die "no layout record\n" unless $r{sys_start} && $r{d_start};
+
+  scenario($_, $template, \%r, { mcbdump => $mcbdump, memfix => $memfix }, $lowmem, $out) for @want;
+  unlink $template unless $failed;
+  say $failed ? "mem-classify-test: $failed FAILED" : 'mem-classify-test: passed';
+  return $failed ? 1 : 0;
+}
+
+exit main(@ARGV);

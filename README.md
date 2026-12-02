@@ -154,7 +154,11 @@ it (`make test-fdisk`), and installs GR-DOS on a blank hard disk and boots
 it (`make test-install`). It provisions disk images of 512 MB to 8 GB with
 `scripts/deploy-cf`, boots them, and updates them, checking that every
 sector outside C: stays the same (`make test-deploy-cf`). It tests
-`scripts/dist16` offline, against a fake GitHub (`make test-dist16`).
+`scripts/dist16` offline, against a fake GitHub (`make test-dist16`). It
+checks `MEM /CLASSIFY`'s account of memory, module by module, against
+DOS's memory control blocks, with different drivers, resident programs
+and memory sizes (`make test-mem-classify`,
+[`docs/mem-classify.md`](docs/mem-classify.md)).
 
 ## Releases
 

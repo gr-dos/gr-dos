@@ -341,7 +341,7 @@ TEST_FLOPPY  := $(addprefix test-floppy-,$(FORMATS))
 test: test-help test-dist16 test-mem-human $(TEST_FORMATS) test-utils test-extras $(TEST_FLOPPY) $(TEST_SYS) \
 	test-sys-upgrade test-fc test-country \
 	test-keyb test-help-less test-more test-codepage test-printer test-grver test-fdisk test-install test-deploy-cf test-config-include \
-	test-join-subst test-backup-restore test-filesys test-replace test-move
+	test-mem-classify test-join-subst test-backup-restore test-filesys test-replace test-move
 
 # MEM /HUMAN's size format, compiled from the patched MEM.C on the host and
 # checked against df -h's rules (tests/mem-human, issue #89): no QEMU.
@@ -579,6 +579,17 @@ test-config-include: $(CF)/manifest.txt $(TESTS)/NLSINFO.COM $(TESTS)/LOWMEM.COM
 	scripts/config-include-test scripts/deploy-cf scripts/hd-boot-test
 	scripts/config-include-test $(TESTS)/NLSINFO.COM $(TESTS)/LOWMEM.COM $(TESTS)/config-include
 
+# MEM /CLASSIFY and /PAGE (scripts/mem-classify-test, issue #124,
+# docs/mem-classify.md): a 512 MB CF install, booted with each scenario's
+# CONFIG.SYS and resident programs (MEMFIX.COM, under their names), where
+# MEM /CLASSIFY's lines must be what DOS's memory control blocks, as
+# MCBDUMP.COM writes them, give; and MEM, MEM /PROGRAM and MEM /DEBUG as
+# they were. LOWMEM.COM is the master boot record of the scenarios with
+# less than 640 KB.
+test-mem-classify: $(CF)/manifest.txt $(TESTS)/MCBDUMP.COM $(TESTS)/MEMFIX.COM $(TESTS)/LOWMEM.COM \
+	scripts/mem-classify-test scripts/deploy-cf scripts/hd-boot-test
+	scripts/mem-classify-test $(TESTS)/MCBDUMP.COM $(TESTS)/MEMFIX.COM $(TESTS)/LOWMEM.COM $(TESTS)/mem-classify
+
 # JOIN and SUBST (scripts/join-subst-test, issue #18): tests/join-subst/js.bat
 # on a 512 MB CF install, C: and D:, whose output on COM1 must be exactly,
 # CRs too, Microsoft's (tests/join-subst/expect.log), written by make
@@ -673,6 +684,15 @@ $(TESTS)/LOWMEM.COM: tests/config-include/lowmem.asm $(TOOLS)
 	. ./$(TOOLS) && PATH=$$WATCOM/binl64:$$PATH \
 	  && wasm -q -fo=$(@D)/LOWMEM.OBJ $< \
 	  && wlink option quiet format dos com name $@ file $(@D)/LOWMEM.OBJ
+
+# MEM /CLASSIFY's test programs (tests/mem-classify), built as HELLO.COM is.
+$(TESTS)/MCBDUMP.COM: tests/mem-classify/mcbdump.asm $(TOOLS)
+$(TESTS)/MEMFIX.COM: tests/mem-classify/memfix.asm $(TOOLS)
+$(TESTS)/MCBDUMP.COM $(TESTS)/MEMFIX.COM:
+	mkdir -p $(@D)
+	. ./$(TOOLS) && PATH=$$WATCOM/binl64:$$PATH \
+	  && wasm -q -fo=$(@:.COM=.OBJ) $< \
+	  && wlink option quiet format dos com name $@ file $(@:.COM=.OBJ)
 
 fdisk-expect: $(DISK_TEST) $(FDISK_REFERENCE)
 	for t in $$(grep -L '^sectors ' $(addsuffix /script,$(addprefix tests/fdisk/,$(FDISK_TESTS)))) \
@@ -801,6 +821,8 @@ Tests (make test runs them all; most boot GR-DOS in QEMU)
                            against MS-DOS 6.22's output
   make test-dist16         scripts/dist16 against a fake GitHub (offline)
   make test-mem-human      MEM /HUMAN's size format, on the host (offline)
+  make test-mem-classify   MEM /CLASSIFY and /PAGE on a CF install's image,
+                           against DOS's memory control blocks
   make test-help           check this list against the Makefile's targets
 
 Maintenance
@@ -858,7 +880,8 @@ test-help: scripts/check-help
 	test-dist16 test-mem-human dist16-resolve dist16-check run-dosbox run-dosbox-cf $(RUN_DOSBOX_FLOPPY) help test-help test-country $(TEST_COUNTRY) test-keyb test-help-less test-more \
 	test-grver test-grver-grdos test-grver-msdos msdos-core test-config-include test-codepage $(TEST_CODEPAGE) \
 	test-codepage-screen test-printer $(TEST_PRINTER) test-join-subst join-subst-expect test-backup-restore \
-	backup-restore-expect test-filesys filesys-expect test-replace replace-expect test-move move-expect
+	backup-restore-expect test-filesys filesys-expect test-replace replace-expect test-move move-expect \
+	test-mem-classify
 .DELETE_ON_ERROR:
 
 # Paths of the fetched tools, as shell assignments.
