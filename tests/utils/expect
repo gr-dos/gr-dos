@@ -54,6 +54,8 @@
 ^[0-9A-F]{4}:0110  53 2D 44 45 42 55 47 2D-4F 4B 0D 0A 24 +S-DEBUG-OK\.\.\$$
 # MEM, MEM /PROGRAM listing itself, and MEM /DEBUG naming IO.SYS's drives
 ^ +655360 bytes total memory$
+^ +\d+ bytes available$
+^ +\d+ largest executable program size$
 ^ +[0-9A-F]{6} +MEM +[0-9A-F]{6} +Program
 ^ +A: - B: +System Device Driver $
 # MEM /HUMAN (issue #89): the summary in KiB and MiB, as df -h gives
@@ -83,6 +85,35 @@
 ^-- MEM /HUMAN /HUMAN$
 ^Too many parameters - /HUMAN$
 ^-- MEM /PROGRAM /DEBUG /HUMAN$
+^Too many parameters - /DEBUG *$
+# MEM /CLASSIFY (issue #124): the kernel, COMMAND and the free memory by
+# module, in bytes and KiB, none of it upper memory; the summary, and the
+# old summary after it; /c in lower case; /PAGE to a file does not prompt;
+# /C with /DEBUG is refused
+^-- MEM /CLASSIFY$
+^Modules using memory below 1 MB:$
+^  Name +Total +Conventional +Upper Memory +Type$
+^  SYSTEM +1792 +\(2K\) +1792 +\(2K\) +0 +\(0K\)  Vectors, BIOS data$
+^  IO +\d+ +\(\d+K\) +\d+ +\(\d+K\) +0 +\(0K\)  System Program$
+^  GRDOS +\d+ +\(\d+K\) +\d+ +\(\d+K\) +0 +\(0K\)  System Program$
+^  SYSTEM +\d+ +\(\d+K\) +\d+ +\(\d+K\) +0 +\(0K\)  BUFFERS=$
+^  COMMAND +\d+ +\(\d+K\) +\d+ +\(\d+K\) +0 +\(0K\)  Program$
+^  Free +\d+ +\(\d+K\) +\d+ +\(\d+K\) +0 +\(0K\)$
+^Memory Summary:$
+^  Conventional +654336 \(639K\) +\d+ +\(\d+K\) +\d+ +\(\d+K\)$
+^  Upper +0 +\(0K\) +0 +\(0K\) +0 +\(0K\)$
+^  Total below 1 MB +654336 \(639K\) +\d+ +\(\d+K\) +\d+ +\(\d+K\)$
+^  Largest free conventional memory block +\d+ +\(\d+K\)$
+^ +655360 bytes total memory$
+^ +654336 bytes available$
+^-- mem /c$
+^Modules using memory below 1 MB:$
+^  COMMAND +\d+ +\(\d+K\) +\d+ +\(\d+K\) +0 +\(0K\)  Program$
+^  Largest free conventional memory block +\d+ +\(\d+K\)$
+^-- MEM /C /PAGE TO A FILE$
+^-+ MEMC\.TXT: 0$
+^  Total below 1 MB +654336 \(639K\)
+^-- MEM /C /DEBUG$
 ^Too many parameters - /DEBUG *$
 # MODE
 ^COM1: 9600,n,8,1,-$

@@ -1,0 +1,985 @@
+GR-DOS: MEM /CLASSIFY adds memory up by module, and /PAGE pages (issue #124).
+
+/CLASSIFY, or /C, in any case, shows a line for each thing that uses
+DOS's memory, where /PROGRAM lists it block by block: the vectors and
+the BIOS's data, IO.SYS and the kernel (GRDOS on GR-DOS, by the kernel's
+identification call; MSDOS on any other DOS); each DEVICE= and IFS= driver of
+CONFIG.SYS by its file's name, and what FILES=, FCBS=, BUFFERS=,
+LASTDRIVE=, STACKS= and INSTALL= cost, from the entries SYSINIT writes
+for MEM in its block (BIOS/DEVMARK.INC), each followed only if it is
+where it says it is and ends within the block; each program with its
+environment and whatever else it allocated, by the name DOS wrote in
+its block's header, or ?XXXX, its segment, when it has none or the
+owner is no program; and the free blocks, with MEM's own. The largest free
+block joins free blocks next to each other as DOS would, one of no
+paragraphs too. Each line has
+the bytes in all, in conventional and in upper memory, with the nearest
+KiB. A block counts with its 16-byte header, so the lines add up to
+INT 12h's size; what DOS's chain does not reach of that is "Not managed
+by DOS". A summary (total, used and free) and the largest free block
+follow, then MEM's own summary as before.
+
+MS-DOS 4 has no upper memory and none of MS-DOS 5's calls for it are
+made: a block is upper memory if its header is at or above INT 12h's
+top, as when a memory manager links blocks there to DOS's chain. The
+adapter space in the chain, a block of owner 8 that reaches from below
+the top to above it, or one above it named SC and nothing more, is not counted.
+
+/PAGE, or /P, with any other switch, shows "Press any key to continue
+. . ." (COMMON's message 28) as the line that would fill the screen,
+and waits for a key, when standard output is the console (IOCTL's
+device and console output bits): not NUL, a printer, a serial port, a
+file or a pipe. All messages go
+through Page_Message, which counts the lines.
+
+Only one of /PROGRAM, /DEBUG and /CLASSIFY may be given, and each
+switch once ("Too many parameters"). Without the new switches the
+output is unchanged. The messages are new ones, 59 to 79. No memory is
+allocated: the table is 48 lines of uninitialised data.
+
+docs/mem-classify.md has the rules and the tests (make
+test-mem-classify). Written from MS-DOS 4.00's MEM and SYSINIT; nothing
+is taken from FreeDOS's MEM or a later MS-DOS's.
+
+Applied to a copy of v4.0/src before it is converted to CRLF (Makefile,
+PATCHES), after 0003-mem-human.patch. `make check` builds without it.
+
+--- a/CMD/MEM/MEM.C
++++ b/CMD/MEM/MEM.C
+@@ -93,10 +93,14 @@
+ struct p_control_blk p_con1;                                                                                                     /* ;an000; */
+ struct p_control_blk p_con2;                                                                                                     /* ;an000; */
+ struct p_control_blk p_con3;		/* GR-DOS: /HUMAN */
++struct p_control_blk p_con4;		/* GR-DOS: /CLASSIFY, /C */
++struct p_control_blk p_con5;		/* GR-DOS: /PAGE, /P */
+                                                                                                                                  /* ;an000; */
+ struct p_result_blk  p_result1;                                                                                                  /* ;an000; */
+ struct p_result_blk  p_result2;                                                                                                  /* ;an000; */
+ struct p_result_blk  p_result3;		/* GR-DOS: /HUMAN */
++struct p_result_blk  p_result4;		/* GR-DOS: /CLASSIFY */
++struct p_result_blk  p_result5;		/* GR-DOS: /PAGE */
+                                                                                                                                  /* ;an000; */
+ struct p_value_blk p_noval;                                                                                                      /* ;an000; */
+                                                                                                                                  /* ;an000; */
+@@ -256,6 +260,43 @@
+ void     SizeMessage(int,int,unsigned long int *);	/* GR-DOS: /HUMAN */
+ void     HumanSize(char *,unsigned long int);		/* GR-DOS: /HUMAN */
+ char     Human;						/* GR-DOS: /HUMAN given */
++
++/* GR-DOS: MEM /CLASSIFY and /PAGE (issue #124) */
++#define MAX_MODULES     48              /* lines of /CLASSIFY, the last for what is left */
++#define SYSTEM_OWNER    8               /* the owner of DOS's start-up's blocks */
++
++struct MODULE {
++        char            Name[9];
++        unsigned char   Type;           /* its type's message */
++        unsigned        Key;            /* the owner's segment; 0 for a line there is one of */
++        unsigned long   Size[2];        /* conventional, upper */
++        };
++
++struct MODULE   Modules[MAX_MODULES];
++int             ModuleCount;
++unsigned long   FreeSize[2];
++unsigned long   LargestFree[2];
++char            SystemName[9];
++char            Classify;               /* /CLASSIFY given */
++char            Paging;                 /* /PAGE given, and standard output is a device */
++int             PageLines;              /* lines of a screen, less one */
++int             LinesLeft;
++
++void     DisplayClassification(void);
++void     ClassifySystemData(struct ARENA far *,unsigned long int,int,int);
++int      OwnerModule(unsigned,char *);
++int      CopyName(char *,char far *);
++int      IsReservedName(char far *);
++int      IsGrDos(void);
++void     AddModule(char *,int,unsigned,unsigned long int,int);
++int      Module_Line(char *,unsigned long int,unsigned long int,int);
++char     *PutSizes(char *,unsigned long int,unsigned long int,unsigned long int);
++char     *PutSize(char *,unsigned long int);
++char     *PutNumber(char *,unsigned long int,int);
++void     MsgText(int,char *,int);
++void     Text_Message(int,char *);
++void     Page_Init(void);
++void     Page_Message(union REGS *,union REGS *);
+ void     Sub2_Message(int,int,unsigned char,char *,int);                                                                         /* ;an000; */
+ void     Sub3_Message(int,int,unsigned char,                                                                                     /* ;an000; */
+                       char *,                                                                                                    /* ;an000; */
+@@ -291,6 +332,9 @@
+ /* Microsoft C kept ES equal to DS */
+ #define segread(s) (segread(s), (s)->es = (s)->ds)
+ #endif
++
++/* GR-DOS: every message is displayed through Page_Message, for /PAGE */
++#define sysdispmsg(i,o) Page_Message(i,o)
+                                                                                                                                  /* ;an000; */
+                                                                                                                                 /* ;an000; */
+ /*컴컴컴컴컴컴컴컴컴컴컴컴컴컴컴컴컴컴컴컴컴컴컴컴컴컴컴컴컴컴컴컴컴컴컴컴컴�*/                                                  /* ;an000; */
+@@ -334,7 +378,9 @@
+         cmd_line[i++] = (char) '\0';                                            /* an000; dms; null terminate string    */       /* ;an000; */
+                                                                                                                                  /* ;an000; */
+         DataLevel = 0;
+-        Human = 0;                                                                                                           /* ;an000; */
++        Human = 0;
++        Classify = 0;
++        Paging = 0;                                                                                                           /* ;an000; */
+                                                                                                                                  /* ;an000; */
+         parse_init();                                                           /* an000; dms; init for parser          */       /* ;an000; */
+         InRegs.x.si = (unsigned)cmd_line;                                       /* an000; dms; initialize to command ln.*/       /* ;an000; */
+@@ -345,16 +391,17 @@
+                                                                                                                                  /* ;an000; */
+         parse(&InRegs,&OutRegs);                                                /* an000; dms; parse command line       */       /* ;an000; */
+         /* GR-DOS: /HUMAN, and at most one of /DEBUG and /PROGRAM (issue #89) */
++        /* and /CLASSIFY in place of them, and /PAGE (issue #124) */
+         while (OutRegs.x.ax == p_no_error)
+                 {
+                 if (p_result1.P_SYNONYM_Ptr == (unsigned int)p_con1.p_keyorsw)
+                         {
+-                        if (DataLevel) OutRegs.x.ax = p_too_many;
++                        if (DataLevel || Classify) OutRegs.x.ax = p_too_many;
+                         DataLevel = 2;
+                         }
+                 if (p_result2.P_SYNONYM_Ptr == (unsigned int)p_con2.p_keyorsw)
+                         {
+-                        if (DataLevel) OutRegs.x.ax = p_too_many;
++                        if (DataLevel || Classify) OutRegs.x.ax = p_too_many;
+                         DataLevel = 1;
+                         }
+                 if (p_result3.P_SYNONYM_Ptr == (unsigned int)p_con3.p_keyorsw)
+@@ -362,11 +409,23 @@
+                         if (Human) OutRegs.x.ax = p_too_many;
+                         Human = 1;
+                         }
++                if (p_result4.P_SYNONYM_Ptr != 0)
++                        {
++                        if (DataLevel || Classify) OutRegs.x.ax = p_too_many;
++                        Classify = 1;
++                        }
++                if (p_result5.P_SYNONYM_Ptr != 0)
++                        {
++                        if (Paging) OutRegs.x.ax = p_too_many;
++                        Paging = 1;
++                        }
+                 if (OutRegs.x.ax != p_no_error)
+                         break;
+                 p_result1.P_SYNONYM_Ptr = 0;
+                 p_result2.P_SYNONYM_Ptr = 0;
+                 p_result3.P_SYNONYM_Ptr = 0;
++                p_result4.P_SYNONYM_Ptr = 0;
++                p_result5.P_SYNONYM_Ptr = 0;
+                 Parse_Ptr = OutRegs.x.si;
+                 parse(&OutRegs,&OutRegs);
+                 }
+@@ -378,6 +437,10 @@
+                 }                                                                                                                /* ;an000; */
+                                                                                                                                  /* ;an000; */
+                                                                                                                                  /* ;an000; */
++        if (Paging) Page_Init();		/* GR-DOS: /PAGE */
++
++        if (Classify) DisplayClassification();	/* GR-DOS: /CLASSIFY */
++
+         if (DataLevel > 0)                                                                                                       /* ;an000; */
+               {                                                                                                                  /* ;an000; */
+                 DisplayBaseDetail();                                                                                             /* ;an000; */
+@@ -1297,6 +1360,637 @@
+         return;
+ }
+ 
++/************************************************************************/
++/* GR-DOS: MEM /CLASSIFY (/C) and /PAGE (/P) (issue #124).		*/
++/*									*/
++/* /CLASSIFY adds up DOS's memory by owner, a line each, rather than	*/
++/* listing it block by block as /PROGRAM does:				*/
++/*									*/
++/*   - below DOS's first memory control block, as /PROGRAM has them:	*/
++/*     the interrupt vectors and the BIOS's and DOS's data (700h	*/
++/*     bytes), IO.SYS up to DOS's data segment, and the kernel up to	*/
++/*     the first block;						*/
++/*   - a block DOS's start-up owns (owner 8), by the entries SYSINIT	*/
++/*     left in it for MEM (BIOS/DEVMARK.INC): each DEVICE= and IFS=	*/
++/*     driver by its file's name, and FILES=, FCBS=, BUFFERS=,		*/
++/*     LASTDRIVE=, STACKS= and INSTALL='s. The entries are followed	*/
++/*     only as far as each one is where it says it is and ends within	*/
++/*     the block; the block's own header, and whatever is not such an	*/
++/*     entry, is "System Data";					*/
++/*   - every other block by the program that owns it, with its		*/
++/*     environment and whatever else it allocated: the name DOS wrote	*/
++/*     in the header of the program's own block when it loaded it. An	*/
++/*     owner that is not a program segment (its block's header does	*/
++/*     not say it owns itself) is ?XXXX, its segment, "Unknown owner":	*/
++/*     no name is made up for it;					*/
++/*   - free blocks, and MEM's own, which are free again once it ends.	*/
++/*									*/
++/* A block's size is its paragraphs and the 16 bytes of its header, so	*/
++/* the lines add up to the memory DOS was given: INT 12h's size, the	*/
++/* summary's "bytes available". If the chain ends below that, or at a	*/
++/* header that is not one, the rest is "Not managed by DOS".		*/
++/*									*/
++/* MS-DOS 4 has no upper memory of its own, and none of MS-DOS 5's	*/
++/* calls for it are made. But a memory manager can link blocks above	*/
++/* conventional memory to DOS's chain, as MS-DOS 5 itself does; so a	*/
++/* block whose header is at or above INT 12h's top is upper memory.	*/
++/* What DOS's start-up owns of a block that reaches from below the top	*/
++/* to above it, and a block of its above the top named "SC" (MS-DOS	*/
++/* 5's) and nothing more, is the adapters' address space between the	*/
++/* two, not memory, and is not counted.				*/
++/*									*/
++/* The kernel's line is GRDOS on GR-DOS, whose kernel is GRDOS.SYS, by	*/
++/* the kernel's identification call, and MSDOS on any other DOS.	*/
++/************************************************************************/
++
++int Module_Line(Name,Conv,Upper,Type)
++char                 *Name;
++unsigned long int    Conv;
++unsigned long int    Upper;
++int                  Type;
++{
++        char    Line[96];
++        char    *p;
++        int     n;
++
++        p = Line;
++        *p++ = ' ';
++        *p++ = ' ';
++        for (n = 0; n < 8; n++)
++                *p++ = (char)(*Name != NUL ? *Name++ : ' ');
++        *p++ = ' ';
++        *p++ = ' ';
++        p = PutSizes(p,Conv + Upper,Conv,Upper);
++        *p++ = ' ';
++        *p++ = ' ';
++        MsgText(Type,p,30);
++        for (p = Line + strlen(Line); p > Line && p[-1] == ' '; p--)   /* no blanks at the end */
++                ;
++        *p = NUL;
++        Text_Message(ModuleLineMsg,Line);
++        return(0);
++}
++
++/* Three sizes, two blanks between them */
++char *PutSizes(p,Size1,Size2,Size3)
++char                 *p;
++unsigned long int    Size1;
++unsigned long int    Size2;
++unsigned long int    Size3;
++{
++        p = PutSize(p,Size1);
++        *p++ = ' ';
++        *p++ = ' ';
++        p = PutSize(p,Size2);
++        *p++ = ' ';
++        *p++ = ' ';
++        p = PutSize(p,Size3);
++        *p = NUL;
++        return(p);
++}
++
++/* A size in 14 columns: the bytes in 7, and the nearest KiB, as (nK), in 6 */
++char *PutSize(p,Bytes)
++char                 *p;
++unsigned long int    Bytes;
++{
++        char    Kib[12];
++        char    *q;
++        int     n;
++
++        p = PutNumber(p,Bytes,7);
++        *p++ = ' ';
++        q = Kib;
++        *q++ = '(';
++        q = PutNumber(q,(Bytes + 512l) / 1024l,0);
++        *q++ = 'K';
++        *q++ = ')';
++        *q = NUL;
++        for (n = 6 - (int)(q - Kib); n > 0; n--)
++                *p++ = ' ';
++        strcpy(p,Kib);
++        return(p + (q - Kib));
++}
++
++/* A number in decimal, right-aligned in Width columns or more */
++char *PutNumber(p,Value,Width)
++char                 *p;
++unsigned long int    Value;
++int                  Width;
++{
++        char    Digits[11];
++        int     n;
++
++        n = 0;
++        do
++                {
++                Digits[n++] = (char)('0' + (int)(Value % 10));
++                Value /= 10;
++                }
++        while (Value != 0);
++        for ( ; Width > n; Width--)
++                *p++ = ' ';
++        while (n > 0)
++                *p++ = Digits[--n];
++        *p = NUL;
++        return(p);
++}
++
++/* The text of a message, at most Max characters of it */
++void MsgText(Msg_Num,Text,Max)
++int                  Msg_Num;
++char                 *Text;
++int                  Max;
++{
++        char far *Message_Buf;
++
++        InRegs.x.ax = Msg_Num;
++        InRegs.h.dh = Utility_Msg_Class;
++        sysgetmsg(&InRegs,&SegRegs,&OutRegs);
++
++        FP_OFF(Message_Buf) = OutRegs.x.si;
++        FP_SEG(Message_Buf) = SegRegs.ds;
++        while (*Message_Buf != NUL && Max-- > 0)
++                *Text++ = *Message_Buf++;
++        *Text = NUL;
++        return;
++}
++
++/* A message whose %1 is a string, all of it */
++void Text_Message(Msg_Num,Text)
++int                  Msg_Num;
++char                 *Text;
++{
++        sublist[1].value     = (unsigned far *)Text;
++        sublist[1].size      = Sublist_Length;
++        sublist[1].reserved  = Reserved;
++        sublist[1].id        = 1;
++        sublist[1].flags     = Char_Field_ASCIIZ+Left_Align;
++        sublist[1].max_width = 0;
++        sublist[1].min_width = 1;
++        sublist[1].pad_char  = Blank;
++
++        InRegs.x.ax = Msg_Num;
++        InRegs.x.bx = STDOUT;
++        InRegs.x.cx = SubCnt1;
++        InRegs.h.dl = No_Input;
++        InRegs.h.dh = Utility_Msg_Class;
++        InRegs.x.si = (unsigned int)&sublist[1];
++        sysdispmsg(&InRegs,&OutRegs);
++        return;
++}
++
++/* Add Bytes to the line of Name, Type and Key, which is new if there is */
++/* none yet. Once the table is full, the last line takes the rest.	  */
++void AddModule(Name,Type,Key,Bytes,Upper)
++char                 *Name;
++int                  Type;
++unsigned             Key;
++unsigned long int    Bytes;
++int                  Upper;
++{
++        struct MODULE *m;
++        int           n;
++
++        if (Bytes == 0l) return;
++
++        for (n = 0, m = Modules; n < ModuleCount; n++, m++)
++                if (m -> Type == (unsigned char) Type && m -> Key == Key && strcmp(m -> Name,Name) == 0)
++                        break;
++
++        if (n == ModuleCount)
++                {
++                if (ModuleCount >= MAX_MODULES - 1)
++                        {
++                        m = &Modules[MAX_MODULES - 1];
++                        if (ModuleCount == MAX_MODULES - 1)
++                                {
++                                MsgText(OthersNameMsg,m -> Name,8);
++                                m -> Type = BlankMsg;
++                                m -> Key  = 0;
++                                m -> Size[0] = m -> Size[1] = 0l;
++                                ModuleCount++;
++                                }
++                        }
++                else
++                        {
++                        strcpy(m -> Name,Name);
++                        m -> Type = (unsigned char) Type;
++                        m -> Key  = Key;
++                        m -> Size[0] = m -> Size[1] = 0l;
++                        ModuleCount++;
++                        }
++                }
++
++        m -> Size[Upper] += Bytes;
++        return;
++}
++
++/* The first 8 characters at Source, up to a blank, a NUL or a control */
++/* character, as a name; returns its length.				*/
++int CopyName(Name,Source)
++char                 *Name;
++char far             *Source;
++{
++        int           n;
++        unsigned char c;
++
++        for (n = 0; n < 8; n++)
++                {
++                c = (unsigned char) *Source++;
++                if (c <= (unsigned char) ' ' || c == (unsigned char) 0x7f) break;
++                *Name++ = (char) c;
++                }
++        *Name = NUL;
++        return(n);
++}
++
++/* The name and type of what the blocks of Owner belong to: a program, */
++/* if the block before Owner says it is its own, by the name DOS wrote	*/
++/* there; otherwise ?XXXX, the segment.				*/
++int OwnerModule(Owner,Name)
++unsigned             Owner;
++char                 *Name;
++{
++        static char       Hex[] = "0123456789ABCDEF";
++        struct ARENA far  *OwnerArena;
++        int               Type;
++        int               n;
++
++        Type = UnknownOwnerMsg;
++        FP_SEG(OwnerArena) = Owner - 1;
++        FP_OFF(OwnerArena) = 0;
++        if ( (OwnerArena -> Signature == (char) 'M' || OwnerArena -> Signature == (char) 'Z') &&
++             OwnerArena -> Owner == Owner )
++                {
++                Type = ProgramMsg;
++                if (CopyName(Name,(char far *) &(OwnerArena -> OwnerName[0])) > 0)
++                        return(Type);
++                }
++
++        *Name++ = '?';
++        for (n = 12; n >= 0; n -= 4)
++                *Name++ = Hex[(Owner >> n) & 0x0f];
++        *Name = NUL;
++        return(Type);
++}
++
++/* Is the name of a block, 8 bytes, "SC" and nothing more: S, C, and */
++/* NULs (as MS-DOS 5 writes it) or blanks to the end? SCSI is not.	*/
++int IsReservedName(Name)
++char far             *Name;
++{
++        int     n;
++
++        if (Name[0] != (char) 'S' || Name[1] != (char) 'C') return(FALSE);
++        for (n = 2; n < 8; n++)
++                if (Name[n] != NUL && Name[n] != (char) ' ') return(FALSE);
++        return(TRUE);
++}
++
++/* Is this GR-DOS's kernel? Its identification call, INT 21h AX=3347h */
++/* (docs/grver.md), asked twice, with two nonces, as GRVER asks.	*/
++int IsGrDos()
++{
++        static unsigned   Nonce[2] = { 0x5a3c, 0xc3a5 };
++        union REGS        Regs;
++        int               n;
++
++        for (n = 0; n < 2; n++)
++                {
++                Regs.x.ax = 0x3347;
++                Regs.x.bx = 0x4752;
++                Regs.x.cx = 0;
++                Regs.x.dx = Nonce[n];
++                intdos(&Regs,&Regs);
++                if (Regs.x.ax != 0x4752 || Regs.x.dx != ~Nonce[n] ||
++                    Regs.h.cl < 1 || Regs.h.bl > 99)
++                        return(FALSE);
++                }
++        return(TRUE);
++}
++
++/* A block DOS's start-up owns, Bytes of it: its entries, and the rest */
++void ClassifySystemData(Arena,Bytes,Entries,Upper)
++struct ARENA far     *Arena;
++unsigned long int    Bytes;
++int                  Entries;
++int                  Upper;
++{
++        struct ARENA far  *Entry;
++        unsigned          Seg;
++        unsigned          End;
++        unsigned long     Size;
++        char              Name[9];
++        int               Type;
++        unsigned          Key;
++
++        Seg = FP_SEG(Arena) + 1;
++        End = Seg + Arena -> Paragraphs;
++        FP_OFF(Entry) = 0;
++
++        while (Entries && Seg < End)
++                {
++                FP_SEG(Entry) = Seg;
++                if (Entry -> Owner != Seg + 1) break;           /* DEVMARK_SEG */
++                if (Entry -> Paragraphs >= End - Seg) break;    /* DEVMARK_SIZE */
++
++                strcpy(Name,SystemName);
++                Key = 0;
++                switch(Entry -> Signature)
++                        {
++                        case 'D':
++                                Type = ConfigDeviceMsg;
++                                break;
++                        case 'I':
++                                Type = ConfigIFSMsg;
++                                break;
++                        case 'B':
++                                Type = ConfigBuffersMsg;
++                                break;
++                        case 'F':
++                                Type = ConfigFilesMsg;
++                                break;
++                        case 'L':
++                                Type = ConfigLastDriveMsg;
++                                break;
++                        case 'S':
++                                Type = ConfigStacksMsg;
++                                break;
++                        case 'T':
++                                Type = ConfigInstallMsg;
++                                break;
++                        case 'X':
++                                Type = ConfigFcbsMsg;
++                                break;
++                        default:
++                                Type = SystemDataMsg;
++                                break;
++                        }
++                if (Entry -> Signature < (char) 'A' || Entry -> Signature > (char) 'Z') break;
++                if (Type == ConfigDeviceMsg || Type == ConfigIFSMsg)
++                        {
++                        Key = Seg;                              /* a line each */
++                        if (CopyName(Name,(char far *) &(Entry -> OwnerName[0])) == 0)
++                                strcpy(Name,SystemName);
++                        }
++
++                Size = ((unsigned long) (Entry -> Paragraphs) + 1l) * 16l;
++                AddModule(Name,Type,Key,Size,Upper);
++                Bytes -= Size;
++                Seg += Entry -> Paragraphs + 1;
++                }
++
++        AddModule(SystemName,SystemDataMsg,0,Bytes,Upper);
++        return;
++}
++
++void DisplayClassification()
++{
++        struct ARENA far  *Arena;
++        struct MODULE     *m;
++        unsigned          ConvTop;              /* the segment conventional memory ends at */
++        unsigned          Seg;
++        unsigned          Next;
++        unsigned          Owner;
++        unsigned          Run[2];               /* the paragraphs of the free blocks up to here, joined */
++        int               InRun[2];             /* the last block was one of them */
++        unsigned long     Bytes;
++        unsigned long     Over;
++        unsigned long     Used[2];
++        unsigned long     NotManaged;
++        char              Name[9];
++        char              Sizes[64];
++        int               Type;
++        int               Upper;
++        int               Bridge;
++        int               IsFree;
++        int               HaveUpper;
++        int               Damaged;
++        int               n;
++
++        ModuleCount = 0;
++        FreeSize[0] = FreeSize[1] = 0l;
++        LargestFree[0] = LargestFree[1] = 0l;
++        Run[0] = Run[1] = 0;
++        InRun[0] = InRun[1] = FALSE;
++        HaveUpper = FALSE;
++        Damaged = FALSE;
++
++        int86(MEMORY_DET,&InRegs,&OutRegs);
++        if (OutRegs.x.ax >= 1024)
++                ConvTop = 0xffff;
++        else
++                ConvTop = OutRegs.x.ax << 6;
++
++        InRegs.h.ah = (unsigned char) 0x52;
++        intdosx(&InRegs,&OutRegs,&SegRegs);
++        FP_SEG(SysVarsPtr) = SegRegs.es;
++        FP_OFF(SysVarsPtr) = OutRegs.x.bx;
++        FP_SEG(ArenaHeadPtr) = FP_SEG(SysVarsPtr);
++        FP_OFF(ArenaHeadPtr) = FP_OFF(SysVarsPtr) - 2;
++        Seg = *ArenaHeadPtr;
++
++        /* Below the first block, as DisplayBaseDetail has it */
++
++        MsgText(SystemNameMsg,SystemName,8);
++        AddModule(SystemName,LowAreaMsg,0,0x700l,0);
++        MsgText(IbmbioMsg,Name,8);
++        AddModule(Name,SystemProgramMsg,0,(unsigned long) (FP_SEG(SysVarsPtr) - 0x70) * 16l,0);
++        /* the kernel: GRDOS.SYS's name on GR-DOS (issue #126), MSDOS elsewhere */
++        MsgText(IsGrDos() ? GrdosNameMsg : IbmdosMsg,Name,8);
++        AddModule(Name,SystemProgramMsg,0,(unsigned long) (Seg - FP_SEG(SysVarsPtr)) * 16l,0);
++
++        /* The blocks */
++
++        FP_OFF(Arena) = 0;
++        for (;;)
++                {
++                FP_SEG(Arena) = Seg;
++                Next = Seg + Arena -> Paragraphs + 1;
++                if ( (Arena -> Signature != (char) 'M' && Arena -> Signature != (char) 'Z') || Next <= Seg )
++                        {
++                        Damaged = TRUE;
++                        break;
++                        }
++
++                Owner = Arena -> Owner;
++                Upper = (Seg >= ConvTop);
++                Bytes = ((unsigned long) (Arena -> Paragraphs) + 1l) * 16l;
++                Over = 0l;
++                Bridge = FALSE;
++                if (!Upper && Next > ConvTop)           /* from below the top to above it */
++                        {
++                        Over = (unsigned long) (Next - ConvTop) * 16l;
++                        Bytes -= Over;
++                        Bridge = TRUE;
++                        }
++                if (Upper || Over != 0l) HaveUpper = TRUE;
++
++                IsFree = (Owner == 0 || Owner == _psp);
++                if (IsFree)
++                        {
++                        FreeSize[Upper] += Bytes;
++                        /* DOS joins free blocks next to each other: all but the */
++                        /* first's header is the block's. A free block may have  */
++                        /* no paragraphs, so InRun, not Run, says there is one.   */
++                        n = (int) (Bytes / 16l) - 1;            /* its paragraphs here */
++                        Run[Upper] = InRun[Upper] ? Run[Upper] + n + 1 : n;
++                        InRun[Upper] = TRUE;
++                        if (Bridge)                             /* and those above the top */
++                                {
++                                FreeSize[1] += Over;
++                                Run[1] = (unsigned) (Over / 16l);
++                                InRun[1] = TRUE;
++                                }
++                        for (n = 0; n < 2; n++)
++                                if (InRun[n] && (unsigned long) Run[n] * 16l > LargestFree[n])
++                                        LargestFree[n] = (unsigned long) Run[n] * 16l;
++                        if (Bridge) InRun[0] = FALSE;
++                        }
++                else
++                        {
++                        InRun[0] = InRun[1] = FALSE;
++                        if (Owner == SYSTEM_OWNER)
++                                {
++                                /* not the address space between conventional and upper memory */
++                                if ( !(Upper && IsReservedName((char far *) &(Arena -> OwnerName[0]))) )
++                                        ClassifySystemData(Arena,Bytes,!Bridge,Upper);
++                                }
++                        else
++                                {
++                                Type = OwnerModule(Owner,Name);
++                                AddModule(Name,Type,Owner,Bytes,Upper);
++                                AddModule(Name,Type,Owner,Over,1);
++                                }
++                        }
++
++                Seg = Next;
++                if (Arena -> Signature == (char) 'Z') break;
++                }
++
++        NotManaged = 0l;
++        if (Seg < ConvTop)
++                NotManaged = (unsigned long) (ConvTop - Seg) * 16l;
++
++        /* The lines */
++
++        Sub0_Message(NewLineMsg,STDOUT,Utility_Msg_Class);
++        Sub0_Message(ModulesTitleMsg,STDOUT,Utility_Msg_Class);
++        Sub0_Message(NewLineMsg,STDOUT,Utility_Msg_Class);
++        Sub0_Message(ModulesHead1Msg,STDOUT,Utility_Msg_Class);
++        Sub0_Message(ModulesHead2Msg,STDOUT,Utility_Msg_Class);
++
++        Used[0] = Used[1] = 0l;
++        for (n = 0, m = Modules; n < ModuleCount; n++, m++)
++                {
++                Used[0] += m -> Size[0];
++                Used[1] += m -> Size[1];
++                Module_Line(m -> Name,m -> Size[0],m -> Size[1],(int) m -> Type);
++                }
++        if (NotManaged != 0l)
++                {
++                Used[0] += NotManaged;
++                Name[0] = NUL;
++                Module_Line(Name,NotManaged,0l,NotManagedMsg);
++                }
++        MsgText(FreeNameMsg,Name,8);
++        Module_Line(Name,FreeSize[0],FreeSize[1],BlankMsg);
++
++        Sub0_Message(NewLineMsg,STDOUT,Utility_Msg_Class);
++        Sub0_Message(SummaryTitleMsg,STDOUT,Utility_Msg_Class);
++        Sub0_Message(NewLineMsg,STDOUT,Utility_Msg_Class);
++        Sub0_Message(SummaryHead1Msg,STDOUT,Utility_Msg_Class);
++        Sub0_Message(SummaryHead2Msg,STDOUT,Utility_Msg_Class);
++        PutSizes(Sizes,Used[0] + FreeSize[0],Used[0],FreeSize[0]);
++        Text_Message(SummaryConvMsg,Sizes);
++        PutSizes(Sizes,Used[1] + FreeSize[1],Used[1],FreeSize[1]);
++        Text_Message(SummaryUpperMsg,Sizes);
++        PutSizes(Sizes,Used[0] + FreeSize[0] + Used[1] + FreeSize[1],Used[0] + Used[1],FreeSize[0] + FreeSize[1]);
++        Text_Message(SummaryTotalMsg,Sizes);
++
++        Sub0_Message(NewLineMsg,STDOUT,Utility_Msg_Class);
++        PutSize(Sizes,LargestFree[0]);
++        Text_Message(LargestConvMsg,Sizes);
++        if (HaveUpper)
++                {
++                PutSize(Sizes,LargestFree[1]);
++                Text_Message(LargestUpperMsg,Sizes);
++                }
++
++        if (Damaged)
++                Sub0_Message(ChainDamagedMsg,STDERR,Utility_Msg_Class);
++
++        return;
++}
++
++/************************************************************************/
++/* GR-DOS: PAGE_MESSAGE, for MEM /PAGE (issue #124).			*/
++/*									*/
++/* Every message goes through here (sysdispmsg is defined as it). Each	*/
++/* one written to standard output is a line; with /PAGE, and standard	*/
++/* output the console, the line that would fill the screen is "Press	*/
++/* any key to continue . . .", and a key is waited for, from standard	*/
++/* input. Redirected, to a file, a pipe, NUL, a printer or a serial	*/
++/* port, nothing is waited for and no key is read. The screen's lines are the BIOS's (0040:0084, the last row,	*/
++/* where an EGA or later BIOS keeps it), or 25.			*/
++/************************************************************************/
++
++void Page_Init()
++{
++        unsigned char far *RowsPtr;
++
++        /* Is standard output the console? A device (bit 7) that is the */
++        /* console output device (bit 1): not NUL, AUX, PRN or a file.	 */
++        InRegs.x.ax = 0x4400;
++        InRegs.x.bx = STDOUT;
++        intdos(&InRegs,&OutRegs);
++        if (OutRegs.x.cflag != 0 || (OutRegs.x.dx & 0x82) != 0x82)
++                {
++                Paging = 0;
++                return;
++                }
++
++        FP_SEG(RowsPtr) = 0x40;
++        FP_OFF(RowsPtr) = 0x84;
++        PageLines = 24;
++        if (*RowsPtr >= 24 && *RowsPtr <= 99)
++                PageLines = *RowsPtr;
++        LinesLeft = PageLines;
++        return;
++}
++
++void Page_Message(In,Out)
++union REGS           *In;
++union REGS           *Out;
++{
++        union REGS    Regs;
++        int           Handle;
++
++        Handle = In -> x.bx;
++        (sysdispmsg)(In,Out);
++
++        if (!Paging || Handle != STDOUT) return;
++        if (--LinesLeft > 0) return;
++
++        Regs.x.ax = PressAnyKeyMsg;
++        Regs.x.bx = STDOUT;
++        Regs.x.cx = No_Replace;
++        Regs.h.dl = No_Input;
++        Regs.h.dh = Utility_Msg_Class;
++        (sysdispmsg)(&Regs,&Regs);
++
++        Regs.h.ah = (unsigned char) 0x08;       /* a key, not echoed */
++        intdos(&Regs,&Regs);
++        if (Regs.h.al == 0)                     /* a function key's second byte */
++                {
++                Regs.h.ah = (unsigned char) 0x08;
++                intdos(&Regs,&Regs);
++                }
++        LinesLeft = PageLines;
++        return;
++}
++
+ /************************************************************************/                                                       /* ;an000; */
+ /* SUB2_MESSAGE                 - This routine will print only those    */                                                       /* ;an000; */
+ /*                                messages that require 2 replaceable   */                                                       /* ;an000; */
+@@ -1757,10 +2451,12 @@
+                                                                                                                                  /* ;an000; */
+   p_px.p_minp             = 0;                                                                                                   /* ;an000; */
+   p_px.p_maxp             = 0;                                                                                                   /* ;an000; */
+-  p_px.p_maxswitch        = 3;                                                                                                   /* ;an000; */
++  p_px.p_maxswitch        = 5;                                                                                                   /* ;an000; */
+   p_px.p_control[0]       = &p_con1;                                                                                             /* ;an000; */
+   p_px.p_control[1]       = &p_con2;                                                                                             /* ;an000; */
+   p_px.p_control[2]       = &p_con3;	/* GR-DOS: /HUMAN */
++  p_px.p_control[3]       = &p_con4;	/* GR-DOS: /CLASSIFY */
++  p_px.p_control[4]       = &p_con5;	/* GR-DOS: /PAGE */
+   p_px.p_keyword          = 0;                                                                                                   /* ;an000; */
+                                                                                                                                  /* ;an000; */
+   p_con1.p_match_flag     = p_none;                                                                                              /* ;an000; */
+@@ -1783,6 +2479,22 @@
+   p_con3.p_value_list     = (unsigned int)&p_noval;
+   p_con3.p_nid            = 1;
+   strcpy(p_con3.p_keyorsw,"/HUMAN");
++
++  p_con4.p_match_flag     = p_none;		/* GR-DOS: /CLASSIFY, /C */
++  p_con4.p_function_flag  = p_cap_file;
++  p_con4.p_result_buf     = (unsigned int)&p_result4;
++  p_con4.p_value_list     = (unsigned int)&p_noval;
++  p_con4.p_nid            = 2;
++  strcpy(p_con4.p_keyorsw,"/CLASSIFY");
++  strcpy(p_con4.p_keyorsw + 10,"/C");
++
++  p_con5.p_match_flag     = p_none;		/* GR-DOS: /PAGE, /P */
++  p_con5.p_function_flag  = p_cap_file;
++  p_con5.p_result_buf     = (unsigned int)&p_result5;
++  p_con5.p_value_list     = (unsigned int)&p_noval;
++  p_con5.p_nid            = 2;
++  strcpy(p_con5.p_keyorsw,"/PAGE");
++  strcpy(p_con5.p_keyorsw + 6,"/P");
+                                                                                                                                  /* ;an000; */
+   p_noval.p_val_num       = 0;                                                                                                   /* ;an000; */
+                                                                                                                                  /* ;an000; */
+@@ -1800,6 +2512,16 @@
+   p_result3.P_Item_Tag    = 0;
+   p_result3.P_SYNONYM_Ptr = 0;
+   p_result3.p_result_buff = 0;
++
++  p_result4.P_Type        = 0;			/* GR-DOS: /CLASSIFY */
++  p_result4.P_Item_Tag    = 0;
++  p_result4.P_SYNONYM_Ptr = 0;
++  p_result4.p_result_buff = 0;
++
++  p_result5.P_Type        = 0;			/* GR-DOS: /PAGE */
++  p_result5.P_Item_Tag    = 0;
++  p_result5.P_SYNONYM_Ptr = 0;
++  p_result5.p_result_buff = 0;
+                                                                                                                                  /* ;an000; */
+   return;                                                                                                                        /* ;an000; */
+                                                                                                                                  /* ;an000; */
+--- a/CMD/MEM/MEM.SKL
++++ b/CMD/MEM/MEM.SKL
+@@ -57,5 +57,27 @@
+ :def 56 "%1 free EMS memory",CR,LF
+ :def 57 "%1 total extended memory",CR,LF
+ :def 58 "%1 available extended memory",CR,LF
++;GR-DOS: MEM /CLASSIFY and /PAGE (issue #124)
++:def 59 "Modules using memory below 1 MB:",CR,LF
++:def 60 "  Name          Total        Conventional    Upper Memory   Type",CR,LF
++:def 61 "  컴컴컴컴  컴컴컴컴컴컴컴  컴컴컴컴컴컴컴  컴컴컴컴컴컴컴  컴컴컴컴컴컴컴컴컴",CR,LF
++:def 62 "%1",CR,LF
++:def 63 "Memory Summary:",CR,LF
++:def 64 "  Type of Memory        Total            Used            Free",CR,LF
++:def 65 "  컴컴컴컴컴컴컴컴  컴컴컴컴컴컴컴  컴컴컴컴컴컴컴  컴컴컴컴컴컴컴",CR,LF
++:def 66 "  Conventional      %1",CR,LF
++:def 67 "  Upper             %1",CR,LF
++:def 68 "  Total below 1 MB  %1",CR,LF
++:def 69 "  Largest free conventional memory block  %1",CR,LF
++:def 70 "  Largest free upper memory block         %1",CR,LF
++:def 71 "SYSTEM",0
++:def 72 "Free",0
++:def 73 "Vectors, BIOS data",0
++:def 74 "Unknown owner",0
++:def 75 "Not managed by DOS",0
++:def 76 "Memory control blocks destroyed",CR,LF
++:def 77 "(others)",0
++:use 78 COMMON28					;Press any key to continue . . .
++:def 79 "GRDOS",0
+ 
+ :end
+--- a/CMD/MEM/MSGDEF.H
++++ b/CMD/MEM/MSGDEF.H
+@@ -56,6 +56,28 @@
+ #define HumanEMSFreeMemoryMsg		56
+ #define HumanEXTMemoryMsg		57
+ #define HumanEXTMemAvlMsg		58
++/* GR-DOS: MEM /CLASSIFY and /PAGE (issue #124) */
++#define ModulesTitleMsg                 59
++#define ModulesHead1Msg                 60
++#define ModulesHead2Msg                 61
++#define ModuleLineMsg                   62
++#define SummaryTitleMsg                 63
++#define SummaryHead1Msg                 64
++#define SummaryHead2Msg                 65
++#define SummaryConvMsg                  66
++#define SummaryUpperMsg                 67
++#define SummaryTotalMsg                 68
++#define LargestConvMsg                  69
++#define LargestUpperMsg                 70
++#define SystemNameMsg                   71
++#define FreeNameMsg                     72
++#define LowAreaMsg                      73
++#define UnknownOwnerMsg                 74
++#define NotManagedMsg                   75
++#define ChainDamagedMsg                 76
++#define OthersNameMsg                   77
++#define PressAnyKeyMsg                  78
++#define GrdosNameMsg                    79
+ 
+ 
+ #define ParseError1Msg			01
+--- a/CMD/MEM/PARSE.H
++++ b/CMD/MEM/PARSE.H
+@@ -28,7 +28,7 @@
+ 	unsigned char	p_minp; 		/* Minimum positional number */
+ 	unsigned char	p_maxp; 		/* Maximum positional number  */
+ 	unsigned char	p_maxswitch;		/* Maximum switches	*/
+-	struct p_control_blk *p_control[3];	/* Address of the 1st CONTROL block; GR-DOS: 3, for /HUMAN */
++	struct p_control_blk *p_control[5];	/* Address of the 1st CONTROL block; GR-DOS: 5, for /HUMAN, /CLASSIFY and /PAGE */
+ 	unsigned char	p_keyword;		/* Keyword count */
+ 	};
+ 
+--- a/MESSAGES/USA-MS.MSG
++++ b/MESSAGES/USA-MS.MSG
+@@ -917,7 +917,7 @@
+ 0016 U 0001 "Keyboard ID specified is inconsistent with the selected keyboard layout",CR,LF
+ 0017 U 0000 "Unable to create KEYB table in resident memory",CR,LF
+ REDIRSYS 9d28 0000
+-MEM      9d3c 0049
++MEM      9d3c 0069
+ 0010 U 0000  CR,LF
+ 0011 U 0000  "  Address     Name          Size       Type ",CR,LF
+ 0012 U 0000  "  컴컴컴�     컴컴컴컴     컴컴컴     컴컴컴",CR,LF
+@@ -967,6 +967,26 @@
+ 0056 U 0000  "%1 free EMS memory",CR,LF
+ 0057 U 0000  "%1 total extended memory",CR,LF
+ 0058 U 0000  "%1 available extended memory",CR,LF
++0059 U 0000  "Modules using memory below 1 MB:",CR,LF
++0060 U 0000  "  Name          Total        Conventional    Upper Memory   Type",CR,LF
++0061 U 0000  "  컴컴컴컴  컴컴컴컴컴컴컴  컴컴컴컴컴컴컴  컴컴컴컴컴컴컴  컴컴컴컴컴컴컴컴컴",CR,LF
++0062 U 0000  "%1",CR,LF
++0063 U 0000  "Memory Summary:",CR,LF
++0064 U 0000  "  Type of Memory        Total            Used            Free",CR,LF
++0065 U 0000  "  컴컴컴컴컴컴컴컴  컴컴컴컴컴컴컴  컴컴컴컴컴컴컴  컴컴컴컴컴컴컴",CR,LF
++0066 U 0000  "  Conventional      %1",CR,LF
++0067 U 0000  "  Upper             %1",CR,LF
++0068 U 0000  "  Total below 1 MB  %1",CR,LF
++0069 U 0000  "  Largest free conventional memory block  %1",CR,LF
++0070 U 0000  "  Largest free upper memory block         %1",CR,LF
++0071 U 0000  "SYSTEM",0
++0072 U 0000  "Free",0
++0073 U 0000  "Vectors, BIOS data",0
++0074 U 0000  "Unknown owner",0
++0075 U 0000  "Not managed by DOS",0
++0076 U 0000  "Memory control blocks destroyed",CR,LF
++0077 U 0000  "(others)",0
++0079 U 0000  "GRDOS",0
+ REDIR    a37a 0029
+ 0004 U 0000 "Network has not been started",CR,LF
+ 0050 U 0000 "NET809: Network request not supported",CR,LF,0

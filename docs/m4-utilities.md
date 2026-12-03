@@ -355,6 +355,17 @@ with 32-bit `unsigned long` and checks it against df16's rules: zero, each
 unit's boundaries and their neighbours, the largest 32-bit size, and
 2,000 pseudo-random ones.
 
+### MEM /CLASSIFY and /PAGE
+
+`MEM /CLASSIFY` (`/C`) adds DOS's memory up by what uses it: the kernel,
+each of CONFIG.SYS's drivers and settings, each program with its
+environment, and what is free, in bytes and KiB of conventional and upper
+memory, with a summary and the largest free block. `MEM /PAGE` (`/P`)
+waits for a key after each screen (issue #124). See
+[mem-classify.md](mem-classify.md). The change is
+`patches/utilities/0005-mem-classify.patch`, and `make test-mem-classify`
+tests it. MEM.EXE is 17,030 bytes.
+
 ## TICO.EXE
 
 `TICO.EXE` is `tico.exe` from the tico16 release v0.04. It is not compiled

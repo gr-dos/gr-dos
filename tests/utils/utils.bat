@@ -67,6 +67,19 @@ ECHO -- MEM /HUMAN /HUMAN
 MEM /HUMAN /HUMAN
 ECHO -- MEM /PROGRAM /DEBUG /HUMAN
 MEM /PROGRAM /DEBUG /HUMAN
+REM MEM /CLASSIFY (issue #124): by module, with the summary; in lower case
+REM as /c; and /PAGE, which does not stop when the output is a file
+ECHO -- MEM /CLASSIFY
+MEM /CLASSIFY
+ECHO -- mem /c
+mem /c
+ECHO -- MEM /C /PAGE TO A FILE
+MEM /C /PAGE >MEMC.TXT
+FIND /C "Press any key" MEMC.TXT
+FIND "Total below" MEMC.TXT
+DEL MEMC.TXT
+ECHO -- MEM /C /DEBUG
+MEM /C /DEBUG
 ECHO == MODE
 MODE COM1:9600,N,8,1
 MODE LPT1:132,8
