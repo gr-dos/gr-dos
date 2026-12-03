@@ -5,6 +5,9 @@ REM test-grver-msdos), and with FAKEID's imitations of the kernel's answer
 REM (tests/grver/fakeid.asm). RC.BAT prints the exit status.
 CTTY AUX
 ECHO GRDOS-TEST-BEGIN
+REM MEM /CLASSIFY names the kernel by the same call (issue #124)
+ECHO == MEM /C
+MEM /C
 ECHO == GRVER
 GRVER
 CALL RC

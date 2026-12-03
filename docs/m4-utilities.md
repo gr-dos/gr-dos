@@ -364,7 +364,7 @@ memory, with a summary and the largest free block. `MEM /PAGE` (`/P`)
 waits for a key after each screen (issue #124). See
 [mem-classify.md](mem-classify.md). The change is
 `patches/utilities/0005-mem-classify.patch`, and `make test-mem-classify`
-tests it. MEM.EXE is 16,838 bytes.
+tests it. MEM.EXE is 17,030 bytes.
 
 ## TICO.EXE
 

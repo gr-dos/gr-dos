@@ -95,7 +95,7 @@
 ^  Name +Total +Conventional +Upper Memory +Type$
 ^  SYSTEM +1792 +\(2K\) +1792 +\(2K\) +0 +\(0K\)  Vectors, BIOS data$
 ^  IO +\d+ +\(\d+K\) +\d+ +\(\d+K\) +0 +\(0K\)  System Program$
-^  MSDOS +\d+ +\(\d+K\) +\d+ +\(\d+K\) +0 +\(0K\)  System Program$
+^  GRDOS +\d+ +\(\d+K\) +\d+ +\(\d+K\) +0 +\(0K\)  System Program$
 ^  SYSTEM +\d+ +\(\d+K\) +\d+ +\(\d+K\) +0 +\(0K\)  BUFFERS=$
 ^  COMMAND +\d+ +\(\d+K\) +\d+ +\(\d+K\) +0 +\(0K\)  Program$
 ^  Free +\d+ +\(\d+K\) +\d+ +\(\d+K\) +0 +\(0K\)$

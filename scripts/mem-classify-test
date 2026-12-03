@@ -135,10 +135,14 @@ sub classify ($d) {
   };
   $add->('SYSTEM', 'Vectors, BIOS data', 0, 0x700, 0);
   $add->('IO', 'System Program', 0, ($d->{sysvars} - 0x70) * 16, 0);
-  $add->('MSDOS', 'System Program', 0, ($d->{first} - $d->{sysvars}) * 16, 0);
+  $add->('GRDOS', 'System Program', 0, ($d->{first} - $d->{sysvars}) * 16, 0);
 
-  my(@free, @largest, @run) = ((0, 0), (0, 0), (0, 0));
-  @free = (0, 0); @largest = (0, 0); @run = (0, 0);
+  # @run: the paragraphs of the free blocks up to here, as DOS would join
+  # them (all but the first's header are the block's), or undef after a
+  # block that is not free. A free block may have no paragraphs.
+  my @free = (0, 0);
+  my @largest = (0, 0);
+  my @run = (undef, undef);
   my($have_upper, $damaged, $end) = (0, 0, $d->{first});
   for my $b ($d->{blocks}->@*) {
     my($sig, $owner, $paras, $name) = unpack 'a v v x3 a8', $b->{raw};
@@ -155,19 +159,18 @@ sub classify ($d) {
     $have_upper = 1 if $upper || $over;
     if($owner == 0 || $owner == $d->{psp}) {
       $free[$upper] += $bytes;
+      my $here = $bytes / 16 - 1;
+      $run[$upper] = defined $run[$upper] ? $run[$upper] + 1 + $here : $here;
       if($over) {
         $free[1] += $over;
-        $run[0] += $bytes / 16 - ($run[0] ? 0 : 1);
         $run[1] = $over / 16;
-      } else {
-        $run[$upper] += $paras + ($run[$upper] ? 1 : 0);
       }
-      $largest[$_] < $run[$_] * 16 and $largest[$_] = $run[$_] * 16 for 0, 1;
-      $run[0] = 0 if $over;
+      defined $run[$_] && $largest[$_] < $run[$_] * 16 and $largest[$_] = $run[$_] * 16 for 0, 1;
+      $run[0] = undef if $over;
     } else {
-      @run = (0, 0);
+      @run = (undef, undef);
       if($owner == 8) {
-        unless($upper && $name =~ /^SC/) {
+        unless($upper && $name =~ /^SC[\0 ]{6}\z/) {
           my $rest = $bytes;
           my $at = $seg + 1;
           for my $e ($over ? () : $b->{entries}->@*) {
@@ -246,7 +249,7 @@ sub parse_classify ($text) {
 
 # The part of the serial output after the line "== $title", up to the next "== " line.
 sub section ($serial, $title) {
-  my($text) = $serial =~ /^== \Q$title\E\n(.*?)(?=^== |^GRDOS-TEST-END$)/ms;
+  my($text) = $serial =~ /^== \Q$title\E\n(.*?)(?=^== |^GRDOS-TEST-END$|\z)/ms;
   return $text;
 }
 
@@ -260,7 +263,7 @@ my $keys = 'x' x 40;
 my %scenarios = (
   plain => {
     config => ['BREAK=OFF'],
-    check  => sub ($ok, $c, $x, $d, $serial) {
+    check  => sub ($ok, $c, $x, $d, $serial, $screen) {
       $ok->(!grep({ $_->[3] } $c->{modules}->@*) && $c->{free}[1] == 0 && !defined $c->{largest}{upper},
         'no upper memory: none used, none free, no largest upper block');
       $ok->($c->{summary}{Upper} && !grep({ $_ } $c->{summary}{Upper}->@*), 'the summary\'s Upper line is zeros');
@@ -276,16 +279,26 @@ my %scenarios = (
       ['MEM /HUMAN /CLASSIFY', 'MEM /HUMAN /CLASSIFY'],
       ['MEM /C /PROGRAM', 'MEM /C /PROGRAM'], ['MEM /DEBUG /C', 'MEM /DEBUG /C'], ['MEM /C /CLASSIFY', 'MEM /C /CLASSIFY'],
       ['MEM /P /PAGE', 'MEM /P /PAGE'], ['MEM /CL', 'MEM /CL'], ['MEM /PA', 'MEM /PA'],
+      # CTTY AUX makes COM1 the console: /PAGE prompts there, and the keys
+      # come from a file.
       ['MEM /C /P', 'MEM /C /P <D:\KEYS.IN'], ['MEM /PAGE /CLASSIFY', 'MEM /PAGE /CLASSIFY <D:\KEYS.IN'],
       ['MEM /DEBUG /P', 'MEM /DEBUG /P <D:\KEYS.IN'], ['MEM /P', 'MEM /P <D:\KEYS.IN'],
       ['MEM /P /HUMAN /PROGRAM', 'MEM /P /HUMAN /PROGRAM <D:\KEYS.IN'],
+      # Not the console: no prompt, and no key read (there is none to
+      # read: a wait would be the test's timeout). AUX opened anew is the
+      # serial port, not the console.
+      ['MEM /C /P TO AUX', 'MEM /C /P >AUX'], ['MEM /DEBUG /P TO AUX', 'MEM /DEBUG /P >AUX'],
+      ['MEM /C /P TO NUL', 'MEM /C /P >NUL'], ['MEM /C /P TO PRN', 'MEM /C /P >PRN'],
       ['MEM /C /P TO A FILE', 'MEM /C /P >D:\OUT.TXT', 'TYPE D:\OUT.TXT'],
+      ['MEM /C /P TO A FILE, KEYS', 'MEM /C /P <D:\KEYS.IN >D:\OUT.TXT', 'TYPE D:\OUT.TXT'],
     ],
-    check  => sub ($ok, $c, $x, $d, $serial) {
+    # On the screen, after CTTY CON, with the keys from a file: the screen is checked.
+    console => ['MEM /C /P <D:\KEYS.IN'],
+    check  => sub ($ok, $c, $x, $d, $serial, $screen) {
       my %have = map { ("$_->[0] $_->[1]" => $_->[2]) } $c->{modules}->@*;
       $ok->(($have{$_} // 0) > 0, "a line for $_") for 'DISPLAY DEVICE=', 'PRINTER DEVICE=', 'FASTOPEN Program',
         'SHARE Program', 'SYSTEM FILES=', 'SYSTEM FCBS=', 'SYSTEM BUFFERS=', 'SYSTEM LASTDRIVE=',
-        'SYSTEM STACKS=', 'SYSTEM System Data', 'COMMAND Program', 'IO System Program', 'MSDOS System Program';
+        'SYSTEM STACKS=', 'SYSTEM System Data', 'COMMAND Program', 'IO System Program', 'GRDOS System Program';
       $ok->($have{'SYSTEM Vectors, BIOS data'} == 0x700, 'the vectors and BIOS data are 1792 bytes');
       # The same lines, however the switch is written.
       my $plain = section($serial, 'MEM /C');
@@ -303,26 +316,48 @@ my %scenarios = (
       $ok->(scalar((section($serial, 'MEM /P /PAGE') // '') =~ m{\AToo many parameters - /PAGE *\n\z}), 'MEM /P /PAGE: too many parameters');
       $ok->(scalar((section($serial, 'MEM /CL') // '') =~ m{\AInvalid switch - +/CL *\n\z}), 'MEM /CL: invalid switch');
       $ok->(scalar((section($serial, 'MEM /PA') // '') =~ m{\AInvalid switch - +/PA *\n\z}), 'MEM /PA: invalid switch');
-      # /PAGE: the line that would fill a 25-line screen is the prompt.
+      # /PAGE waits only when the output is the console. Anywhere else
+      # the output is the same, with no prompt, and no key is read.
       my $prompt = "Press any key to continue . . .\n";
+      for my $t (['MEM /C /P TO AUX', 'MEM /C'], ['MEM /DEBUG /P TO AUX', 'MEM /DEBUG'],
+          ['MEM /C /P TO A FILE', 'MEM /C'], ['MEM /C /P TO A FILE, KEYS', 'MEM /C']) {
+        $ok->((section($serial, $t->[0]) // '') eq section($serial, $t->[1]), "$t->[0], not the console: $t->[1]'s output, no prompt");
+      }
+      # On the console (COM1, after CTTY AUX): the line that would fill a
+      # 25-line screen is the prompt.
       for my $t (['MEM /C /P', 'MEM /C'], ['MEM /PAGE /CLASSIFY', 'MEM /C'], ['MEM /DEBUG /P', 'MEM /DEBUG'], ['MEM /P', 'MEM'],
           ['MEM /P /HUMAN /PROGRAM', undef]) {
         my($paged, $whole) = map { defined $_ ? section($serial, $_) : undef } @$t;
-        my @lines = split /^/, $paged // '';
-        my @at = grep { $lines[$_] eq $prompt } 0 .. $#lines;
-        my @want = grep { $_ % 25 == 24 } 0 .. $#lines;
-        $ok->(@lines > 0 && "@at" eq "@want", "$t->[0]: a prompt after every 24 lines (" . scalar(@at) . ' of ' . scalar(@lines) . ' lines)');
-        $ok->(join('', grep { $_ ne $prompt } @lines) eq $whole, "$t->[0]: otherwise $t->[1]'s output") if defined $whole;
+        my @l = split /^/, $paged // '';
+        my @at = grep { $l[$_] eq $prompt } 0 .. $#l;
+        my @every = grep { $_ % 25 == 24 } 0 .. $#l;
+        $ok->(@l > 0 && "@at" eq "@every", "$t->[0], on the console: a prompt after every 24 lines (" . scalar(@at) . ' in ' . scalar(@l) . ' lines)');
+        $ok->(join('', grep { $_ ne $prompt } @l) eq $whole, "$t->[0]: otherwise $t->[1]'s output") if defined $whole;
       }
       $ok->(scalar(section($serial, 'MEM /DEBUG /P') =~ /\Q$prompt\E/ && section($serial, 'MEM /C /P') =~ /\Q$prompt\E/), '/PAGE prompted at all');
-      $ok->((section($serial, 'MEM /C /P TO A FILE') // '') eq $plain, 'MEM /C /P to a file: no prompt');
+      $ok->((section($serial, 'MEM /C /P TO NUL') // 'x') eq '', 'MEM /C /P >NUL: nothing, and no wait');
+      $ok->((section($serial, 'MEM /C /P TO PRN') // 'x') eq '', 'MEM /C /P >PRN: nothing here, and no wait');
+      # On the screen, CON, after CTTY CON: the same. The screen as the run
+      # ended is the last 24 lines of that.
+      my @lines = split /^/, $plain;
+      my @paged;
+      for my $line (@lines) {
+        push @paged, $prompt if @paged % 25 == 24;
+        push @paged, $line;
+      }
+      my @want = map { s/\n//r =~ s/([\x80-\xFF])/chr(ord($1) & 0x7F)/ger =~ s/ +\z//r } @paged[-24 .. -1];
+      my @rows = split /\n/, $screen, -1;
+      $ok->(@lines > 30 && scalar(grep { $_ eq $prompt } @paged) >= 1, 'MEM /C is more than a screen');
+      $ok->(join("\n", @rows[0 .. 23]) eq join("\n", @want) && ($rows[24] // '') =~ /^(?:C:\\>)?\z/,
+        'MEM /C /P on the screen: a prompt after every 24 lines')
+        or print map({ "    screen: $_\n" } @rows), map({ "    want:   $_\n" } @want);
     },
   },
   tsr => {
     config => [@$base_config, 'SHELL=C:\COMMAND.COM C:\ /E:2048 /P'],
     setup  => ['SET LONGVAR1=' . ('A' x 100), 'SET LONGVAR2=' . ('B' x 100), 'SET LONGVAR3=' . ('C' x 100),
       'D:\TSRA T 0100', 'D:\TSRB E 0400', 'D:\TSRC T 0010'],
-    check  => sub ($ok, $c, $x, $d, $serial) {
+    check  => sub ($ok, $c, $x, $d, $serial, $screen) {
       my %have = map { ("$_->[0] $_->[1]" => $_->[2]) } $c->{modules}->@*;
       $ok->(($have{'TSRB Program'} // 0) == 0x401 * 16, 'TSRB, without its environment, is its 400h paragraphs and their header');
       $ok->(($have{'TSRA Program'} // 0) > 0x101 * 16 + 16, 'TSRA is its 100h paragraphs and its environment');
@@ -333,7 +368,7 @@ my %scenarios = (
   fragment => {
     config => $base_config,
     setup  => ['D:\FRAG F', 'D:\ORPHAN O'],
-    check  => sub ($ok, $c, $x, $d, $serial) {
+    check  => sub ($ok, $c, $x, $d, $serial, $screen) {
       my %have = map { ("$_->[0] $_->[1]" => $_->[2]) } $c->{modules}->@*;
       $ok->(($have{'FRAG Program'} // 0) >= 0x21 * 16 + 0x81 * 16, 'FRAG has its two blocks, at least');
       my @unknown = grep { $_->[1] eq 'Unknown owner' } $c->{modules}->@*;
@@ -342,11 +377,32 @@ my %scenarios = (
       $ok->($c->{largest}{conventional} + 1024 < $c->{free}[0], 'the largest free block is not all the free memory');
     },
   },
+  # A free block of no paragraphs just below MEM's own memory (MEMFIX Z):
+  # joined, its header's paragraph is part of the largest free block.
+  zerofree => {
+    config => $base_config,
+    setup  => ['D:\TSRA T 0100', 'D:\ZFREE Z'],
+    changing => 1,
+    check  => sub ($ok, $c, $x, $d, $serial, $screen) {
+      my @b = map { [$_->{seg}, unpack 'a v v', $_->{raw}] } $d->{blocks}->@*;
+      my($i) = grep { $b[$_][2] == 0 && $b[$_][3] == 0 } 0 .. $#b;
+      my $tail = defined $i && $i < $#b && !grep { $b[$_][2] != 0 && $b[$_][2] != $d->{psp} } $i .. $#b;
+      $ok->($tail, 'a free block of no paragraphs is followed by free memory to the end');
+      return unless $tail;
+      # Worked out here from the addresses alone: from that block's first
+      # paragraph after its header to the end of the last block.
+      my $want = ($b[-1][0] + 1 + $b[-1][3] - ($b[$i][0] + 1)) * 16;
+      $ok->($c->{largest}{conventional} == $want, "the largest free block is $want bytes, with the paragraphs of the headers between");
+      my $without = $want - 16;
+      $ok->($c->{largest}{conventional} != $without, "not $without, which leaves out the header after the empty block");
+      $ok->($c->{free}[0] == $want + 16, 'and all the free memory, with its first header');
+    },
+  },
   low256 => {
     config => $base_config,
     kb     => 256,
     setup  => ['D:\TSRA T 0100'],
-    check  => sub ($ok, $c, $x, $d, $serial) {
+    check  => sub ($ok, $c, $x, $d, $serial, $screen) {
       $ok->($c->{summary}{Conventional}[0] == 256 * 1024, 'conventional memory is 262144 bytes');
       $ok->(scalar($serial =~ /^ +262144 bytes available$/m), 'MEM: 262144 bytes available');
     },
@@ -355,28 +411,31 @@ my %scenarios = (
     config => $base_config,
     kb     => 512,
     setup  => ['D:\UMB U', 'D:\TSRA T 0100'],
-    check  => sub ($ok, $c, $x, $d, $serial) {
+    check  => sub ($ok, $c, $x, $d, $serial, $screen) {
       my($umb) = grep { $_->[0] eq 'UMB' } $c->{modules}->@*;
-      $ok->($umb && $umb->[3] == 0x200 * 16 && $umb->[2] > 0, 'UMB has 8192 bytes of upper memory, and conventional memory');
+      $ok->($umb && $umb->[3] == 0x1C0 * 16 && $umb->[2] > 0, 'UMB has 7168 bytes of upper memory, and conventional memory');
+      my($data) = grep { $_->[0] eq 'SYSTEM' && $_->[1] eq 'System Data' } $c->{modules}->@*;
+      $ok->($data && $data->[3] == 0x40 * 16, 'the block of DOS\'s start-up named SCSI is 1024 bytes of upper memory: only SC is not memory');
+      $ok->($data && $data->[2] == 32, 'the SC block\'s header, below the top, is conventional memory');
       $ok->($c->{free}[1] == (0x9F00 - 0x8300) * 16, 'the free upper memory is 8300h to 9F00h');
       $ok->(($c->{largest}{upper} // -1) == (0x9F00 - 0x8301) * 16, 'the largest free upper block is that, less its header');
       $ok->($c->{summary}{Conventional}[0] == 512 * 1024, 'conventional memory is 524288 bytes');
       $ok->($c->{summary}{Upper}[0] == (0x9F00 - 0x8100) * 16, 'upper memory is 8100h to 9F00h: not the 1000h bytes of the SC block');
-      $ok->(!grep({ $_->[1] ne 'Program' && $_->[3] } $c->{modules}->@*), 'only a program has upper memory');
+      $ok->(2 == grep({ $_->[3] } $c->{modules}->@*), 'nothing else has upper memory');
     },
   },
   unmanaged => {
     config => $base_config,
     kb     => 512,
     setup  => ['D:\MEMFIX K 0280'],
-    check  => sub ($ok, $c, $x, $d, $serial) {
+    check  => sub ($ok, $c, $x, $d, $serial, $screen) {
       my($un) = grep { $_->[1] eq 'Not managed by DOS' } $c->{modules}->@*;
       $ok->($un && $un->[0] eq '' && $un->[2] == 128 * 1024, '131072 bytes are not managed by DOS');
       $ok->($c->{summary}{Conventional}[0] == 640 * 1024, 'conventional memory is 655360 bytes');
     },
   },
 );
-my @order = qw( plain config tsr fragment low256 upper unmanaged );
+my @order = qw( plain config tsr fragment zerofree low256 upper unmanaged );
 
 sub scenario ($name, $template, $r, $fixtures, $lowmem, $out) {
   my $s = $scenarios{$name};
@@ -393,12 +452,12 @@ sub scenario ($name, $template, $r, $fixtures, $lowmem, $out) {
     ['MEM /DEBUG', 'MEM /DEBUG'], ($s->{extra} // [])->@*);
   spew("$dir/AUTOEXEC.BAT", dos('@ECHO OFF', 'CTTY AUX', 'ECHO GRDOS-TEST-BEGIN', ($s->{setup} // [])->@*,
     (map { my($title, @cmds) = @$_; ("ECHO == $title", @cmds) } @sections),
-    'ECHO GRDOS-TEST-END', 'CTTY CON'));
+    'CTTY CON', ($s->{console} // [])->@*, 'ECHO GRDOS-TEST-END>AUX'));
   spew("$dir/KEYS.IN", $keys);
   must('mcopy', '-o', '-i', $d, "$dir/AUTOEXEC.BAT", '::AUTOEXEC.BAT');
   must('mcopy', '-o', '-i', $d, "$dir/KEYS.IN", '::KEYS.IN');
   must('mcopy', '-o', '-i', $d, $fixtures->{mcbdump}, '::MCBDUMP.COM');
-  must('mcopy', '-o', '-i', $d, $fixtures->{memfix}, "::$_.COM") for qw( MEMFIX TSRA TSRB TSRC FRAG ORPHAN UMB );
+  must('mcopy', '-o', '-i', $d, $fixtures->{memfix}, "::$_.COM") for qw( MEMFIX TSRA TSRB TSRC FRAG ORPHAN UMB ZFREE );
   if(defined $s->{kb}) {
     # LOWMEM.COM's code, with the memory size, as the boot code.
     my $code = slurp($lowmem);
@@ -459,7 +518,9 @@ sub scenario ($name, $template, $r, $fixtures, $lowmem, $out) {
     $say->($exec <= $got->{largest}{conventional} && $exec + 4096 > $got->{largest}{conventional},
       "MEM's largest executable program size, $exec, is within the largest free block");
   }
-  for my $t ('MEM /PROGRAM', 'MEM /DEBUG') {
+  # (Not where the blocks change after the list is written: zerofree's do
+  # at INT 12h, which MEM calls for the summary.)
+  for my $t ($s->{changing} ? () : ('MEM /PROGRAM', 'MEM /DEBUG')) {
     my $list = section($serial, $t) // '';
     my @missing;
     for my $b ($d_->{blocks}->@*) {
@@ -474,7 +535,8 @@ sub scenario ($name, $template, $r, $fixtures, $lowmem, $out) {
   }
   $say->(scalar(section($serial, 'MEM /DEBUG') =~ /^ +CON +System Device Driver *$/m), 'MEM /DEBUG lists the devices');
 
-  $s->{check}->($say, $got, $x, $d_, $serial);
+  my $screen = -f "$dir/boot/screen.txt" ? slurp("$dir/boot/screen.txt") : '';
+  $s->{check}->($say, $got, $x, $d_, $serial, $screen);
   unlink $img unless $failed;
   return;
 }

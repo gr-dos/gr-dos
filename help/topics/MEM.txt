@@ -40,7 +40,8 @@ Notes
   /CLASSIFY's lines have a name, the bytes in all, in conventional and
   in upper memory, each with the nearest KiB, as (nK), and a type:
     SYSTEM, Vectors, BIOS data: the first 1792 bytes of memory.
-    IO and MSDOS, System Program: IO.SYS and the kernel.
+    IO and GRDOS, System Program: IO.SYS and the kernel, GRDOS.SYS
+    (MSDOS when MEM runs on another DOS).
     A driver's name, DEVICE= or IFS=: a driver CONFIG.SYS loaded.
     SYSTEM, FILES=, FCBS=, BUFFERS=, LASTDRIVE=, STACKS=: what those
     settings of CONFIG.SYS cost; System Data is the rest of that block.
@@ -58,8 +59,9 @@ Notes
   that a memory manager has linked to DOS's chain above conventional
   memory, as MS-DOS 5 does; without one it is all zeros.
 
-  /PAGE waits only when the output is the screen, or another device,
-  not a file or a pipe. /CLASSIFY and /PAGE are GR-DOS additions,
+  /PAGE waits only when the output is the console: not when it is
+  redirected to a file, a pipe, NUL, a printer or a serial port, where
+  no key is read either. /CLASSIFY and /PAGE are GR-DOS additions,
   after the MEM of MS-DOS 5 and 6, whose lines are not the same.
 
   With /HUMAN, a total below 1 KiB is in bytes (512B); a larger one has

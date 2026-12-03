@@ -2,14 +2,17 @@ GR-DOS: MEM /CLASSIFY adds memory up by module, and /PAGE pages (issue #124).
 
 /CLASSIFY, or /C, in any case, shows a line for each thing that uses
 DOS's memory, where /PROGRAM lists it block by block: the vectors and
-the BIOS's data, IO.SYS and the kernel; each DEVICE= and IFS= driver of
+the BIOS's data, IO.SYS and the kernel (GRDOS on GR-DOS, by the kernel's
+identification call; MSDOS on any other DOS); each DEVICE= and IFS= driver of
 CONFIG.SYS by its file's name, and what FILES=, FCBS=, BUFFERS=,
 LASTDRIVE=, STACKS= and INSTALL= cost, from the entries SYSINIT writes
 for MEM in its block (BIOS/DEVMARK.INC), each followed only if it is
 where it says it is and ends within the block; each program with its
 environment and whatever else it allocated, by the name DOS wrote in
 its block's header, or ?XXXX, its segment, when it has none or the
-owner is no program; and the free blocks, with MEM's own. Each line has
+owner is no program; and the free blocks, with MEM's own. The largest free
+block joins free blocks next to each other as DOS would, one of no
+paragraphs too. Each line has
 the bytes in all, in conventional and in upper memory, with the nearest
 KiB. A block counts with its 16-byte header, so the lines add up to
 INT 12h's size; what DOS's chain does not reach of that is "Not managed
@@ -20,16 +23,18 @@ MS-DOS 4 has no upper memory and none of MS-DOS 5's calls for it are
 made: a block is upper memory if its header is at or above INT 12h's
 top, as when a memory manager links blocks there to DOS's chain. The
 adapter space in the chain, a block of owner 8 that reaches from below
-the top to above it, or one above it named SC, is not counted.
+the top to above it, or one above it named SC and nothing more, is not counted.
 
 /PAGE, or /P, with any other switch, shows "Press any key to continue
 . . ." (COMMON's message 28) as the line that would fill the screen,
-and waits for a key, when standard output is a device. All messages go
+and waits for a key, when standard output is the console (IOCTL's
+device and console output bits): not NUL, a printer, a serial port, a
+file or a pipe. All messages go
 through Page_Message, which counts the lines.
 
 Only one of /PROGRAM, /DEBUG and /CLASSIFY may be given, and each
 switch once ("Too many parameters"). Without the new switches the
-output is unchanged. The messages are new ones, 59 to 78. No memory is
+output is unchanged. The messages are new ones, 59 to 79. No memory is
 allocated: the table is 48 lines of uninitialised data.
 
 docs/mem-classify.md has the rules and the tests (make
@@ -56,7 +61,7 @@ PATCHES), after 0003-mem-human.patch. `make check` builds without it.
                                                                                                                                   /* ;an000; */
  struct p_value_blk p_noval;                                                                                                      /* ;an000; */
                                                                                                                                   /* ;an000; */
-@@ -256,6 +260,41 @@
+@@ -256,6 +260,43 @@
  void     SizeMessage(int,int,unsigned long int *);	/* GR-DOS: /HUMAN */
  void     HumanSize(char *,unsigned long int);		/* GR-DOS: /HUMAN */
  char     Human;						/* GR-DOS: /HUMAN given */
@@ -86,6 +91,8 @@ PATCHES), after 0003-mem-human.patch. `make check` builds without it.
 +void     ClassifySystemData(struct ARENA far *,unsigned long int,int,int);
 +int      OwnerModule(unsigned,char *);
 +int      CopyName(char *,char far *);
++int      IsReservedName(char far *);
++int      IsGrDos(void);
 +void     AddModule(char *,int,unsigned,unsigned long int,int);
 +int      Module_Line(char *,unsigned long int,unsigned long int,int);
 +char     *PutSizes(char *,unsigned long int,unsigned long int,unsigned long int);
@@ -98,7 +105,7 @@ PATCHES), after 0003-mem-human.patch. `make check` builds without it.
  void     Sub2_Message(int,int,unsigned char,char *,int);                                                                         /* ;an000; */
  void     Sub3_Message(int,int,unsigned char,                                                                                     /* ;an000; */
                        char *,                                                                                                    /* ;an000; */
-@@ -291,6 +330,9 @@
+@@ -291,6 +332,9 @@
  /* Microsoft C kept ES equal to DS */
  #define segread(s) (segread(s), (s)->es = (s)->ds)
  #endif
@@ -108,7 +115,7 @@ PATCHES), after 0003-mem-human.patch. `make check` builds without it.
                                                                                                                                   /* ;an000; */
                                                                                                                                  /* ;an000; */
  /*컴컴컴컴컴컴컴컴컴컴컴컴컴컴컴컴컴컴컴컴컴컴컴컴컴컴컴컴컴컴컴컴컴컴컴컴컴�*/                                                  /* ;an000; */
-@@ -334,7 +376,9 @@
+@@ -334,7 +378,9 @@
          cmd_line[i++] = (char) '\0';                                            /* an000; dms; null terminate string    */       /* ;an000; */
                                                                                                                                   /* ;an000; */
          DataLevel = 0;
@@ -119,7 +126,7 @@ PATCHES), after 0003-mem-human.patch. `make check` builds without it.
                                                                                                                                   /* ;an000; */
          parse_init();                                                           /* an000; dms; init for parser          */       /* ;an000; */
          InRegs.x.si = (unsigned)cmd_line;                                       /* an000; dms; initialize to command ln.*/       /* ;an000; */
-@@ -345,16 +389,17 @@
+@@ -345,16 +391,17 @@
                                                                                                                                   /* ;an000; */
          parse(&InRegs,&OutRegs);                                                /* an000; dms; parse command line       */       /* ;an000; */
          /* GR-DOS: /HUMAN, and at most one of /DEBUG and /PROGRAM (issue #89) */
@@ -139,7 +146,7 @@ PATCHES), after 0003-mem-human.patch. `make check` builds without it.
                          DataLevel = 1;
                          }
                  if (p_result3.P_SYNONYM_Ptr == (unsigned int)p_con3.p_keyorsw)
-@@ -362,11 +407,23 @@
+@@ -362,11 +409,23 @@
                          if (Human) OutRegs.x.ax = p_too_many;
                          Human = 1;
                          }
@@ -163,7 +170,7 @@ PATCHES), after 0003-mem-human.patch. `make check` builds without it.
                  Parse_Ptr = OutRegs.x.si;
                  parse(&OutRegs,&OutRegs);
                  }
-@@ -378,6 +435,10 @@
+@@ -378,6 +437,10 @@
                  }                                                                                                                /* ;an000; */
                                                                                                                                   /* ;an000; */
                                                                                                                                   /* ;an000; */
@@ -174,7 +181,7 @@ PATCHES), after 0003-mem-human.patch. `make check` builds without it.
          if (DataLevel > 0)                                                                                                       /* ;an000; */
                {                                                                                                                  /* ;an000; */
                  DisplayBaseDetail();                                                                                             /* ;an000; */
-@@ -1297,6 +1358,590 @@
+@@ -1297,6 +1360,637 @@
          return;
  }
  
@@ -214,8 +221,11 @@ PATCHES), after 0003-mem-human.patch. `make check` builds without it.
 +/* block whose header is at or above INT 12h's top is upper memory.	*/
 +/* What DOS's start-up owns of a block that reaches from below the top	*/
 +/* to above it, and a block of its above the top named "SC" (MS-DOS	*/
-+/* 5's), is the adapters' address space between the two, not memory,	*/
-+/* and is not counted.							*/
++/* 5's) and nothing more, is the adapters' address space between the	*/
++/* two, not memory, and is not counted.				*/
++/*									*/
++/* The kernel's line is GRDOS on GR-DOS, whose kernel is GRDOS.SYS, by	*/
++/* the kernel's identification call, and MSDOS on any other DOS.	*/
 +/************************************************************************/
 +
 +int Module_Line(Name,Conv,Upper,Type)
@@ -450,6 +460,41 @@ PATCHES), after 0003-mem-human.patch. `make check` builds without it.
 +        return(Type);
 +}
 +
++/* Is the name of a block, 8 bytes, "SC" and nothing more: S, C, and */
++/* NULs (as MS-DOS 5 writes it) or blanks to the end? SCSI is not.	*/
++int IsReservedName(Name)
++char far             *Name;
++{
++        int     n;
++
++        if (Name[0] != (char) 'S' || Name[1] != (char) 'C') return(FALSE);
++        for (n = 2; n < 8; n++)
++                if (Name[n] != NUL && Name[n] != (char) ' ') return(FALSE);
++        return(TRUE);
++}
++
++/* Is this GR-DOS's kernel? Its identification call, INT 21h AX=3347h */
++/* (docs/grver.md), asked twice, with two nonces, as GRVER asks.	*/
++int IsGrDos()
++{
++        static unsigned   Nonce[2] = { 0x5a3c, 0xc3a5 };
++        union REGS        Regs;
++        int               n;
++
++        for (n = 0; n < 2; n++)
++                {
++                Regs.x.ax = 0x3347;
++                Regs.x.bx = 0x4752;
++                Regs.x.cx = 0;
++                Regs.x.dx = Nonce[n];
++                intdos(&Regs,&Regs);
++                if (Regs.x.ax != 0x4752 || Regs.x.dx != ~Nonce[n] ||
++                    Regs.h.cl < 1 || Regs.h.bl > 99)
++                        return(FALSE);
++                }
++        return(TRUE);
++}
++
 +/* A block DOS's start-up owns, Bytes of it: its entries, and the rest */
 +void ClassifySystemData(Arena,Bytes,Entries,Upper)
 +struct ARENA far     *Arena;
@@ -533,7 +578,8 @@ PATCHES), after 0003-mem-human.patch. `make check` builds without it.
 +        unsigned          Seg;
 +        unsigned          Next;
 +        unsigned          Owner;
-+        unsigned          Run[2];               /* the free paragraphs up to here, less a header */
++        unsigned          Run[2];               /* the paragraphs of the free blocks up to here, joined */
++        int               InRun[2];             /* the last block was one of them */
 +        unsigned long     Bytes;
 +        unsigned long     Over;
 +        unsigned long     Used[2];
@@ -552,6 +598,7 @@ PATCHES), after 0003-mem-human.patch. `make check` builds without it.
 +        FreeSize[0] = FreeSize[1] = 0l;
 +        LargestFree[0] = LargestFree[1] = 0l;
 +        Run[0] = Run[1] = 0;
++        InRun[0] = InRun[1] = FALSE;
 +        HaveUpper = FALSE;
 +        Damaged = FALSE;
 +
@@ -575,7 +622,8 @@ PATCHES), after 0003-mem-human.patch. `make check` builds without it.
 +        AddModule(SystemName,LowAreaMsg,0,0x700l,0);
 +        MsgText(IbmbioMsg,Name,8);
 +        AddModule(Name,SystemProgramMsg,0,(unsigned long) (FP_SEG(SysVarsPtr) - 0x70) * 16l,0);
-+        MsgText(IbmdosMsg,Name,8);
++        /* the kernel: GRDOS.SYS's name on GR-DOS (issue #126), MSDOS elsewhere */
++        MsgText(IsGrDos() ? GrdosNameMsg : IbmdosMsg,Name,8);
 +        AddModule(Name,SystemProgramMsg,0,(unsigned long) (Seg - FP_SEG(SysVarsPtr)) * 16l,0);
 +
 +        /* The blocks */
@@ -608,27 +656,30 @@ PATCHES), after 0003-mem-human.patch. `make check` builds without it.
 +                if (IsFree)
 +                        {
 +                        FreeSize[Upper] += Bytes;
-+                        if (Bridge)
++                        /* DOS joins free blocks next to each other: all but the */
++                        /* first's header is the block's. A free block may have  */
++                        /* no paragraphs, so InRun, not Run, says there is one.   */
++                        n = (int) (Bytes / 16l) - 1;            /* its paragraphs here */
++                        Run[Upper] = InRun[Upper] ? Run[Upper] + n + 1 : n;
++                        InRun[Upper] = TRUE;
++                        if (Bridge)                             /* and those above the top */
 +                                {
-+                                Run[0] += (unsigned) (Bytes / 16l) - (Run[0] == 0 ? 1 : 0);
-+                                Run[1] = (unsigned) (Over / 16l);
 +                                FreeSize[1] += Over;
++                                Run[1] = (unsigned) (Over / 16l);
++                                InRun[1] = TRUE;
 +                                }
-+                        else
-+                                Run[Upper] += Arena -> Paragraphs + (Run[Upper] == 0 ? 0 : 1);
 +                        for (n = 0; n < 2; n++)
-+                                if ((unsigned long) Run[n] * 16l > LargestFree[n])
++                                if (InRun[n] && (unsigned long) Run[n] * 16l > LargestFree[n])
 +                                        LargestFree[n] = (unsigned long) Run[n] * 16l;
-+                        if (Bridge) Run[0] = 0;
++                        if (Bridge) InRun[0] = FALSE;
 +                        }
 +                else
 +                        {
-+                        Run[0] = Run[1] = 0;
++                        InRun[0] = InRun[1] = FALSE;
 +                        if (Owner == SYSTEM_OWNER)
 +                                {
 +                                /* not the address space between conventional and upper memory */
-+                                if ( !(Upper && Arena -> OwnerName[0] == (char) 'S' &&
-+                                       Arena -> OwnerName[1] == (char) 'C') )
++                                if ( !(Upper && IsReservedName((char far *) &(Arena -> OwnerName[0]))) )
 +                                        ClassifySystemData(Arena,Bytes,!Bridge,Upper);
 +                                }
 +                        else
@@ -703,9 +754,10 @@ PATCHES), after 0003-mem-human.patch. `make check` builds without it.
 +/*									*/
 +/* Every message goes through here (sysdispmsg is defined as it). Each	*/
 +/* one written to standard output is a line; with /PAGE, and standard	*/
-+/* output a device, the line that would fill the screen is "Press any	*/
-+/* key to continue . . .", and a key is waited for, from standard	*/
-+/* input. The screen's lines are the BIOS's (0040:0084, the last row,	*/
++/* output the console, the line that would fill the screen is "Press	*/
++/* any key to continue . . .", and a key is waited for, from standard	*/
++/* input. Redirected, to a file, a pipe, NUL, a printer or a serial	*/
++/* port, nothing is waited for and no key is read. The screen's lines are the BIOS's (0040:0084, the last row,	*/
 +/* where an EGA or later BIOS keeps it), or 25.			*/
 +/************************************************************************/
 +
@@ -713,10 +765,12 @@ PATCHES), after 0003-mem-human.patch. `make check` builds without it.
 +{
 +        unsigned char far *RowsPtr;
 +
-+        InRegs.x.ax = 0x4400;                   /* is standard output a device? */
++        /* Is standard output the console? A device (bit 7) that is the */
++        /* console output device (bit 1): not NUL, AUX, PRN or a file.	 */
++        InRegs.x.ax = 0x4400;
 +        InRegs.x.bx = STDOUT;
 +        intdos(&InRegs,&OutRegs);
-+        if (OutRegs.x.cflag != 0 || (OutRegs.x.dx & 0x80) == 0)
++        if (OutRegs.x.cflag != 0 || (OutRegs.x.dx & 0x82) != 0x82)
 +                {
 +                Paging = 0;
 +                return;
@@ -765,7 +819,7 @@ PATCHES), after 0003-mem-human.patch. `make check` builds without it.
  /************************************************************************/                                                       /* ;an000; */
  /* SUB2_MESSAGE                 - This routine will print only those    */                                                       /* ;an000; */
  /*                                messages that require 2 replaceable   */                                                       /* ;an000; */
-@@ -1757,10 +2402,12 @@
+@@ -1757,10 +2451,12 @@
                                                                                                                                   /* ;an000; */
    p_px.p_minp             = 0;                                                                                                   /* ;an000; */
    p_px.p_maxp             = 0;                                                                                                   /* ;an000; */
@@ -779,7 +833,7 @@ PATCHES), after 0003-mem-human.patch. `make check` builds without it.
    p_px.p_keyword          = 0;                                                                                                   /* ;an000; */
                                                                                                                                   /* ;an000; */
    p_con1.p_match_flag     = p_none;                                                                                              /* ;an000; */
-@@ -1783,6 +2430,22 @@
+@@ -1783,6 +2479,22 @@
    p_con3.p_value_list     = (unsigned int)&p_noval;
    p_con3.p_nid            = 1;
    strcpy(p_con3.p_keyorsw,"/HUMAN");
@@ -802,7 +856,7 @@ PATCHES), after 0003-mem-human.patch. `make check` builds without it.
                                                                                                                                   /* ;an000; */
    p_noval.p_val_num       = 0;                                                                                                   /* ;an000; */
                                                                                                                                   /* ;an000; */
-@@ -1800,6 +2463,16 @@
+@@ -1800,6 +2512,16 @@
    p_result3.P_Item_Tag    = 0;
    p_result3.P_SYNONYM_Ptr = 0;
    p_result3.p_result_buff = 0;
@@ -821,7 +875,7 @@ PATCHES), after 0003-mem-human.patch. `make check` builds without it.
                                                                                                                                   /* ;an000; */
 --- a/CMD/MEM/MEM.SKL
 +++ b/CMD/MEM/MEM.SKL
-@@ -57,5 +57,26 @@
+@@ -57,5 +57,27 @@
  :def 56 "%1 free EMS memory",CR,LF
  :def 57 "%1 total extended memory",CR,LF
  :def 58 "%1 available extended memory",CR,LF
@@ -846,11 +900,12 @@ PATCHES), after 0003-mem-human.patch. `make check` builds without it.
 +:def 76 "Memory control blocks destroyed",CR,LF
 +:def 77 "(others)",0
 +:use 78 COMMON28					;Press any key to continue . . .
++:def 79 "GRDOS",0
  
  :end
 --- a/CMD/MEM/MSGDEF.H
 +++ b/CMD/MEM/MSGDEF.H
-@@ -56,6 +56,27 @@
+@@ -56,6 +56,28 @@
  #define HumanEMSFreeMemoryMsg		56
  #define HumanEXTMemoryMsg		57
  #define HumanEXTMemAvlMsg		58
@@ -875,6 +930,7 @@ PATCHES), after 0003-mem-human.patch. `make check` builds without it.
 +#define ChainDamagedMsg                 76
 +#define OthersNameMsg                   77
 +#define PressAnyKeyMsg                  78
++#define GrdosNameMsg                    79
  
  
  #define ParseError1Msg			01
@@ -896,11 +952,11 @@ PATCHES), after 0003-mem-human.patch. `make check` builds without it.
  0017 U 0000 "Unable to create KEYB table in resident memory",CR,LF
  REDIRSYS 9d28 0000
 -MEM      9d3c 0049
-+MEM      9d3c 0068
++MEM      9d3c 0069
  0010 U 0000  CR,LF
  0011 U 0000  "  Address     Name          Size       Type ",CR,LF
  0012 U 0000  "  컴컴컴�     컴컴컴컴     컴컴컴     컴컴컴",CR,LF
-@@ -967,6 +967,25 @@
+@@ -967,6 +967,26 @@
  0056 U 0000  "%1 free EMS memory",CR,LF
  0057 U 0000  "%1 total extended memory",CR,LF
  0058 U 0000  "%1 available extended memory",CR,LF
@@ -923,6 +979,7 @@ PATCHES), after 0003-mem-human.patch. `make check` builds without it.
 +0075 U 0000  "Not managed by DOS",0
 +0076 U 0000  "Memory control blocks destroyed",CR,LF
 +0077 U 0000  "(others)",0
++0079 U 0000  "GRDOS",0
  REDIR    a37a 0029
  0004 U 0000 "Network has not been started",CR,LF
  0050 U 0000 "NET809: Network request not supported",CR,LF,0

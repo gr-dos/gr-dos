@@ -477,7 +477,8 @@ $(TEST_PRINTER): test-printer-%: $(TESTS)/printer-%.img tests/printer/check-lpt
 # GRVER's tests (tests/grver, issue #46): its output and exit status, and
 # FAKEID's imitations of the identification call's answer, on GR-DOS; and
 # on MS-DOS 4.00, the reference build's kernel (make check's, without
-# PATCHES), which must not be taken for GR-DOS.
+# PATCHES), which must not be taken for GR-DOS. MEM /CLASSIFY's line for
+# the kernel is GRDOS on the one and MSDOS on the other (issue #124).
 test-grver: test-grver-grdos test-grver-msdos
 
 test-grver-grdos test-grver-msdos: test-grver-%: $(TESTS)/grver-%.img
@@ -1463,7 +1464,8 @@ $(TESTS)/grver-files/FAKE.BAT: tests/grver/fake.bat
 	mkdir -p $(@D)
 	sed 's/$$/\r/' $< > $@
 
-GRVER_TEST_FILES := $(GRVER) $(TESTS)/FAKEID.COM \
+# MEM.EXE too: MEM /CLASSIFY names the kernel GRDOS only on GR-DOS (issue #124).
+GRVER_TEST_FILES := $(GRVER) $(SRC)/CMD/MEM/MEM.EXE $(TESTS)/FAKEID.COM \
 	$(addprefix $(TESTS)/grver-files/,AUTOEXEC.BAT RC.BAT FAKE.BAT)
 
 $(TESTS)/grver-grdos.img: $(CORE) $(GRVER_TEST_FILES) scripts/mkimage scripts/check-image

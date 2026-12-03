@@ -28,7 +28,7 @@ Modules using memory below 1 MB:
   ────────  ──────────────  ──────────────  ──────────────  ──────────────────
   SYSTEM       1792   (2K)     1792   (2K)        0   (0K)  Vectors, BIOS data
   IO           9584   (9K)     9584   (9K)        0   (0K)  System Program
-  MSDOS       36448  (36K)    36448  (36K)        0   (0K)  System Program
+  GRDOS       36448  (36K)    36448  (36K)        0   (0K)  System Program
   DISPLAY     18176  (18K)    18176  (18K)        0   (0K)  DEVICE=
   PRINTER     15184  (15K)    15184  (15K)        0   (0K)  DEVICE=
   SYSTEM       2096   (2K)     2096   (2K)        0   (0K)  FILES=
@@ -70,7 +70,7 @@ one: 1 KB in QEMU.)
 | Lines | What | How MEM knows |
 |---|---|---|
 | `SYSTEM`, Vectors, BIOS data | the interrupt vectors, and the BIOS's and DOS's data areas: 700h bytes | fixed addresses, as `/PROGRAM` shows them |
-| `IO`, `MSDOS`, System Program | IO.SYS, to DOS's data segment; the kernel, to the first memory control block | DOS's list of lists (INT 21h function 52h), as `/PROGRAM` |
+| `IO`, `GRDOS`, System Program | IO.SYS, to DOS's data segment; the kernel, GRDOS.SYS, to the first memory control block | DOS's list of lists (INT 21h function 52h), as `/PROGRAM` |
 | a driver's name, `DEVICE=` or `IFS=` | each driver CONFIG.SYS loaded, a line each | the entries SYSINIT writes for MEM in the block it owns (`BIOS/DEVMARK.INC`), with the driver's file name |
 | `SYSTEM`, `FILES=`, `FCBS=`, `BUFFERS=`, `LASTDRIVE=`, `STACKS=`, `INSTALL=` | what each setting costs | the same entries |
 | `SYSTEM`, System Data | the rest of SYSINIT's blocks: their headers, and whatever is not such an entry | |
@@ -78,6 +78,12 @@ one: 1 KB in QEMU.)
 | `?XXXX`, Program or Unknown owner | blocks of the owner at segment XXXX, which has no name, or is no program | see below |
 | (no name), Not managed by DOS | conventional memory that DOS's chain does not reach | the chain ends below INT 12h's size |
 | `Free` | the free blocks, and MEM's own | owner 0, or MEM's segment |
+
+**The kernel is GRDOS on GR-DOS.** GR-DOS's kernel is GRDOS.SYS
+([grdos-sys.md](grdos-sys.md)), so its line is `GRDOS`. MEM asks the
+kernel's identification call ([grver.md](grver.md)), twice, as GRVER
+does; on any other DOS, MS-DOS 4.00 for one, the line is `MSDOS`.
+`/PROGRAM` and `/DEBUG` are as they were, and say MSDOS.
 
 **MEM's own memory is free.** MEM's program and its environment are free
 again as soon as it ends, so `/CLASSIFY` counts them as free, and the
@@ -88,7 +94,10 @@ header) when that is just below it.
 
 **The free memory may be in pieces.** `Free` is all of it; the largest
 free conventional memory block is what one program could get. A block is
-free blocks next to each other, which DOS joins when it allocates.
+free blocks next to each other, which DOS joins when it allocates: the
+headers between them become part of it, so it is their paragraphs and a
+paragraph for each header after the first. That holds for a free block
+of no paragraphs too, which is only a header.
 
 **SYSINIT's entries are checked, not trusted.** An entry is followed only
 if it is where its own segment field says it is (SYSINIT sets it to the
@@ -133,9 +142,11 @@ the chain wherever it goes, so it counts them:
 - the adapters' address space between the two is in the chain as a block
   that SYSINIT "owns" (owner 8), so that DOS steps over it: one that
   begins in the last paragraph of conventional memory and reaches above
-  it, or one above the top named `SC` (MS-DOS 5's name for them). Neither
-  is memory: only the header of the first, which is conventional memory,
-  is counted, as System Data;
+  it, or one above the top named `SC` (MS-DOS 5's name for them): `SC`
+  and nothing more, the rest of the name NULs or blanks. Neither is
+  memory: only the header of the first, which is conventional memory, is
+  counted, as System Data. Any other block of owner 8 above the top, one
+  named `SCSI` say, is memory, and System Data;
 - "Largest free upper memory block" is shown when the chain has anything
   above the top.
 
@@ -151,9 +162,12 @@ key (INT 21h function 08h, so from standard input). The screen's lines
 are the BIOS's (0040:0084, where an EGA or later BIOS keeps the last
 row), or 25 where that is not set, as on a PC or XT with an MDA or CGA.
 
-It waits only when standard output is a device (IOCTL, INT 21h function
-4400h): `MEM /C /P >FILE` and `MEM /C /P | MORE` do not stop, and have no
-prompts in them.
+It waits only when standard output is the console: a device that is the
+console output device (IOCTL, INT 21h function 4400h, bits 7 and 1).
+Redirected to a file, a pipe, NUL, a printer or a serial port
+(`MEM /C /P >FILE`, `| MORE`, `>NUL`, `>PRN`, `>AUX`), MEM does not stop,
+writes no prompt, and reads no key. After `CTTY AUX` the serial port is
+the console, as DOS has it, and MEM pages there.
 
 ## The switches
 
@@ -169,7 +183,7 @@ MS-DOS 4.00's MEM had no `/P`.
 
 MEM is compiled for the 8086, as before (`wcc -0`), and uses nothing an
 8088 or a NEC V20 lacks. `/CLASSIFY` allocates no memory: its table is
-960 bytes of MEM's own uninitialised data. MEM.EXE is 16,838 bytes
+960 bytes of MEM's own uninitialised data. MEM.EXE is 17,030 bytes
 (12,944 before), 4 KB more on a floppy, and needs about 5 KB more memory
 to run, 21 KB in all. The 360 KB disk, whose files are frozen
 ([m5-utilities.md](m5-utilities.md#floppies)), has the room.
@@ -181,7 +195,7 @@ its output is tested against, as nothing of GR-DOS's layout is its.
 
 | | MS-DOS 6.22 | GR-DOS |
 |---|---|---|
-| Kernel | one `MSDOS` line, with IO.SYS, the data areas and CONFIG.SYS's settings | `IO`, `MSDOS`, and a line for each setting, with a Type column |
+| Kernel | one `MSDOS` line, with IO.SYS, the data areas and CONFIG.SYS's settings | `IO`, `GRDOS`, and a line for each setting, with a Type column |
 | Drivers | a line each, by file name | the same |
 | Programs | a line each | the same; nameless and foreign owners as `?XXXX` |
 | MEM itself | counted as free | the same |
@@ -205,8 +219,11 @@ assembler, independently of MEM (`tests/mem-classify`):
 - `MEMFIX.COM` leaves things in memory. Copied as `TSRA.COM` and so on,
   as DOS names memory after the file, it stays resident in a given size,
   with or without its environment; splits the free memory in two; leaves
-  a block whose owner is no program; sets the BIOS's memory size; and
-  lays out upper memory as MS-DOS 5 does.
+  a block whose owner is no program; sets the BIOS's memory size; lays
+  out upper memory as MS-DOS 5 does; and, resident, turns the last
+  paragraph of its block into a free block of no paragraphs while another
+  program runs (DOS itself would join such a block to the free memory
+  after it before MEM could see it).
 
 The test classifies MCBDUMP's blocks itself, in Perl, by the rules above,
 and every line of `MEM /C` must be what that gives: each module's name,
@@ -223,8 +240,9 @@ and every block listed at its address with its size.
 | `config` | `FILES=`, `FCBS=`, `BUFFERS=`, `LASTDRIVE=`, `STACKS=`, DISPLAY.SYS, PRINTER.SYS, FASTOPEN and SHARE `INSTALL=`ed | a line for each; the switches, in both cases and spellings, and their errors; `/PAGE` |
 | `tsr` | three resident programs, one without its environment; an environment of 2 KB | each program's bytes: its block, and its environment's |
 | `fragment` | free memory in two pieces; a block whose owner is no program | `?XXXX`, Unknown owner, 1040 bytes; the largest free block is less than the free memory |
+| `zerofree` | a free block of no paragraphs just below MEM's own memory | the largest free block has the header's paragraph after it, worked out from the addresses |
 | `low256` | a machine of 256 KB | Conventional is 262144 |
-| `upper` | 512 KB, and upper memory above it: an `SC` block, a program's block, a free one | the program's line has both; the free and largest upper memory; the `SC` block is not counted |
+| `upper` | 512 KB, and upper memory above it: an `SC` block, a block of owner 8 named `SCSI`, a program's block, a free one | the program's line has both; the free and largest upper memory; the `SC` block is not counted, the `SCSI` one is |
 | `unmanaged` | the BIOS says 640 KB, DOS's chain ends at 512 KB | 131072 bytes Not managed by DOS |
 
 `low256`, `upper` and `unmanaged` boot through `LOWMEM.COM`, the master
@@ -233,11 +251,15 @@ which sets the BIOS's memory size. QEMU has no upper memory to give, so
 `upper` builds MS-DOS 5's layout in the conventional memory above 512 KB,
 which DOS was not told of: to MEM it is the same thing.
 
-`/PAGE` is tested in `config`, with the keys from a file
-(`MEM /C /P <D:\KEYS.IN`) and the output on COM1, a device: the prompt
-must be every 25th line, and the other lines the unpaged output; to a
-file, there must be no prompt. `make test-utils` runs `MEM /CLASSIFY` on
-the floppy too.
+`/PAGE` is tested in `config`. On the console, with the keys from a file
+(`MEM /C /P <D:\KEYS.IN`): COM1, which `CTTY AUX` makes the console, where
+the prompt must be every 25th line and the other lines the unpaged
+output; and the screen, whose last 24 lines must be those of the paged
+output. Not on the console, with no keys to read, so that a wait would
+be the test's timeout: `>AUX`, `>NUL`, `>PRN` and a file must have the
+unpaged output, or nothing, and no prompt. `make test-utils` runs
+`MEM /CLASSIFY` on the floppy too, and `make test-grver` on MS-DOS 4.00's
+kernel, where the kernel's line must be `MSDOS`.
 
 Not tested, as DOS itself would not survive them: a damaged chain. Not
 tested here at all: a real memory manager's upper memory, and real

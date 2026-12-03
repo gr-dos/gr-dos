@@ -2,6 +2,11 @@
 # leaves AX=3347h an unknown subfunction (AL=FFh), is not GR-DOS.
 
 ^GRDOS-TEST-BEGIN$
+# MEM /CLASSIFY: the kernel is MSDOS, not GRDOS (issue #124)
+^== MEM \/C$
+^  IO +\d+ +\(\d+K\) +\d+ +\(\d+K\) +0 +\(0K\)  System Program$
+^  MSDOS +\d+ +\(\d+K\) +\d+ +\(\d+K\) +0 +\(0K\)  System Program$
+^  COMMAND +\d+ +\(\d+K\) +\d+ +\(\d+K\) +0 +\(0K\)  Program$
 ^== GRVER$
 ^GR-DOS kernel not detected\.$
 ^EXIT 1$
