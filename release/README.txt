@@ -32,6 +32,20 @@ All but the 360 KB disk also have HELP and its file GRDOS.HLP: type HELP
 for the list of topics, HELP START to get started, or HELP and a command,
 such as HELP XCOPY.
 
+The *16 programs in BIN (below) are on no boot floppy but TICO. They have
+disks of their own, also separate downloads from the same release:
+
+  star16-@VERSION@-1440k.img   3.5" disk; or star16-@VERSION@-720k.img
+  star16-@VERSION@-1200k.img   5.25" 1.2 MB disk
+  star16-@VERSION@-360k.img    5.25" 360 KB disk
+
+A release has one 3.5" disk, the 720 KB one if the programs fit on it and
+the 1.44 MB one if not, and the 360 KB disk only if they fit on it. These
+are data disks, labelled STAR16, and do not boot: start GR-DOS from its own
+disk in A: and put the star16 disk in B:. Each holds every *16 program,
+TICO and SPROCKET too, and SOURCES.TXT (see Corresponding source, below),
+and nothing else.
+
 FASTOPEN, IFSFUNC, FILESYS, GRVER, MOVE and LCD.CPI are on no floppy:
 FASTOPEN works on hard disks only, IFSFUNC needs an installable file system
 driver, and FILESYS needs IFSFUNC, GRVER and MOVE are for C:\DOS and this
@@ -261,12 +275,13 @@ Windows, from the same project, there. At the same speed on both ends:
     disks, read-only.
 
 The line is 8N1 with no flow control; a 4.77 MHz 8088 keeps up with 38400
-baud. HELP SPROCKET has more. It is on no floppy.
+baud. HELP SPROCKET has more. It is on the star16 disks, and on no boot
+floppy.
 
 Checking the downloads
 ----------------------
 
-The release's SHA256SUMS covers the four images and this archive:
+The release's SHA256SUMS covers the images and this archive:
 
   sha256sum -c SHA256SUMS
 

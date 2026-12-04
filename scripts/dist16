@@ -1138,9 +1138,9 @@ a branch that changes.
 
 The release ZIP holds each archive in its SOURCE directory, as named
 below. A CF card or hard disk installed with GR-DOS holds this text in
-C:\DOS\SOURCES.TXT, but not the archives: get them from the ZIP of the
-same GR-DOS release, or from GitHub at the addresses below, and check them
-with sha256sum.
+C:\DOS\SOURCES.TXT, and a star16 disk in SOURCES.TXT, but not the
+archives: get them from the ZIP of the same GR-DOS release, or from GitHub
+at the addresses below, and check them with sha256sum.
 END
   for my $p (@programs) {
     my $s = $p->{source};
