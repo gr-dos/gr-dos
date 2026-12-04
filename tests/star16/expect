@@ -1,0 +1,14 @@
+# Lines the star16 disks' test (star16.bat) must write to COM1, in order
+# (scripts/smoke-test): the disk's label, TICO and SPROCKET among its
+# files, TICO.EXE the same as A:'s, and CAT run from B:.
+
+^GRDOS-TEST-BEGIN$
+^ Volume in drive B is STAR16 +$
+^ Volume in drive B is STAR16 +$
+^CAT      EXE +\d+ 
+^SPROCKET EXE +\d+ 
+^TICO     EXE +\d+ 
+^ +\d+ File\(s\) +\d+ bytes free$
+^Files compare OK$
+^star16-cat$
+^GRDOS-TEST-END$

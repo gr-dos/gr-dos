@@ -1,0 +1,104 @@
+#!/bin/sh
+#
+# Build the star16 disks: data floppy images, not bootable, that hold the
+# *16 programs (docs/dist16.md) and nothing else, in the root directory,
+# with the volume label STAR16. One or two images are written to OUTDIR,
+# which is emptied first, as star16-FORMATk.img:
+#
+#   3.5"   the smallest disk that holds every FILE: 720 KB, or else 1.44 MB
+#   5.25"  a 360 KB disk if it holds every FILE, and always a 1.2 MB one
+#
+# It fails if the FILEs do not fit on a 1.44 MB disk, or on a 1.2 MB one:
+# no program is left out.
+#
+# usage: scripts/mkstar16 OUTDIR FILE...
+#
+# SOURCE_DATE_EPOCH sets the file times and the volume serial number, so the
+# images are reproducible (default: the time of the last git commit).
+
+set -eu
+
+root=$(cd "$(dirname "$0")/.." && pwd)
+[ $# -ge 2 ] || { echo "usage: $0 OUTDIR FILE..." >&2; exit 2; }
+out=$1
+shift
+
+SOURCE_DATE_EPOCH=${SOURCE_DATE_EPOCH:-$(git -C "$root" log -1 --format=%ct)}
+# mtools writes directory times in local time.
+TZ=UTC
+export SOURCE_DATE_EPOCH TZ
+serial=$(printf '%08X' "$SOURCE_DATE_EPOCH")
+
+tmp=$(mktemp -d)
+trap 'rm -rf "$tmp"' EXIT
+
+# The files, with their DOS names and the release's time.
+names=
+for f in "$@"; do
+  name=$(basename "$f" | tr '[:lower:]' '[:upper:]')
+  [ ! -e "$tmp/$name" ] || { echo "$0: $name is given twice" >&2; exit 1; }
+  cp "$f" "$tmp/$name"
+  touch -d "@$SOURCE_DATE_EPOCH" "$tmp/$name"
+  names="$names $name"
+done
+
+# Whether the files fit on a disk of the format: in its data area, by
+# cluster, and in its root directory, with the volume label. The geometry
+# is the one DOS FORMAT writes (scripts/check-image): the sectors, the
+# sectors per cluster, the root directory entries and the sectors per FAT.
+fits() {
+  case $1 in
+    1440) sectors=2880 spc=1 nroot=224 spf=9 ;;
+    1200) sectors=2400 spc=1 nroot=224 spf=7 ;;
+    720)  sectors=1440 spc=2 nroot=112 spf=3 ;;
+    360)  sectors=720  spc=2 nroot=112 spf=2 ;;
+  esac
+  have=$(( (sectors - 1 - 2 * spf - nroot / 16) / spc ))
+  need=0
+  count=1
+  for name in $names; do
+    size=$(wc -c < "$tmp/$name")
+    need=$(( need + (size + spc * 512 - 1) / (spc * 512) ))
+    count=$(( count + 1 ))
+  done
+  [ "$need" -le "$have" ] && [ "$count" -le "$nroot" ]
+}
+
+# The image is zero-filled first and formatted in place, as in
+# scripts/mkimage. The files are read back and compared.
+build() {
+  img=$out/star16-$1k.img
+  truncate -s $(($1 * 1024)) "$img"
+  mformat -i "$img" -f "$1" -N "$serial" -v STAR16 ::
+  for name in $names; do
+    mcopy -m -i "$img" "$tmp/$name" "::$name"
+  done
+  for name in $names; do
+    mcopy -i "$img" "::$name" "$tmp/check"
+    cmp -s "$tmp/$name" "$tmp/check" || { echo "$0: $img: $name differs" >&2; exit 1; }
+    rm "$tmp/check"
+  done
+  echo "$img: $need of $have clusters"
+}
+
+rm -rf "$out"
+mkdir -p "$out"
+
+if fits 720; then
+  build 720
+elif fits 1440; then
+  build 1440
+else
+  echo "$0: the files do not fit on a 1.44 MB disk" >&2
+  exit 1
+fi
+
+if fits 360; then
+  build 360
+fi
+if fits 1200; then
+  build 1200
+else
+  echo "$0: the files do not fit on a 1.2 MB disk" >&2
+  exit 1
+fi

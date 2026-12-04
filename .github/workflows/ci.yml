@@ -77,7 +77,13 @@ jobs:
           make dist DIST_LOGS="build/make.log build/test.log" DIST_INFO=build/ci.info
           cat build/linux/dist/gr-dos-*/BUILDINFO
           cd build/linux/release
-          test "$(ls | wc -l)" -eq 6
+          # The four boot images, the star16 disks (one or two for 3.5"
+          # and 5.25" drives: scripts/mkstar16), the ZIP and SHA256SUMS,
+          # which lists the others.
+          ls gr-dos-*-1440k.img gr-dos-*-1200k.img gr-dos-*-720k.img gr-dos-*-360k.img gr-dos-*.zip
+          ls star16-*-1200k.img
+          test "$(ls star16-*-720k.img star16-*-1440k.img 2> /dev/null | wc -l)" -eq 1
+          test "$(ls | wc -l)" -eq "$(($(wc -l < SHA256SUMS) + 1))"
           sha256sum -c SHA256SUMS
 
       - uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
@@ -145,6 +151,7 @@ jobs:
             "dist/gr-dos-$version-1200k.img"
             "dist/gr-dos-$version-720k.img"
             "dist/gr-dos-$version-360k.img"
+            dist/star16-"$version"-*k.img
             "dist/gr-dos-$version.zip"
             dist/SHA256SUMS
           )
@@ -153,4 +160,4 @@ jobs:
           gh release create "$TAG" "${assets[@]}" \
             --target "$GITHUB_SHA" \
             --title "GR-DOS $version" \
-            --notes "Built by CI from $GITHUB_SHA. The four images are GR-DOS system floppies with the same files: gr-dos-$version-1440k.img is a 3.5\" 1.44 MB disk, gr-dos-$version-1200k.img a 5.25\" 1.2 MB one, gr-dos-$version-720k.img a 3.5\" 720 KB one and gr-dos-$version-360k.img a 5.25\" 360 KB one; write them to a floppy with dd (README.txt in the ZIP). gr-dos-$version.zip holds the system files and utilities, BUILDINFO (tool versions) and the build and test logs. SHA256SUMS covers the images and the ZIP."
+            --notes "Built by CI from $GITHUB_SHA. The four images are GR-DOS system floppies with the same files: gr-dos-$version-1440k.img is a 3.5\" 1.44 MB disk, gr-dos-$version-1200k.img a 5.25\" 1.2 MB one, gr-dos-$version-720k.img a 3.5\" 720 KB one and gr-dos-$version-360k.img a 5.25\" 360 KB one; write them to a floppy with dd (README.txt in the ZIP). The star16-$version-*k.img images are data disks, not bootable, with the *16 programs and nothing else, for 3.5\" and 5.25\" drives. gr-dos-$version.zip holds the system files and utilities, BUILDINFO (tool versions) and the build and test logs. SHA256SUMS covers the images and the ZIP."

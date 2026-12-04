@@ -102,6 +102,16 @@ carry more commands ([`docs/m5-utilities.md`](docs/m5-utilities.md#floppies)):
 | `HELP.EXE` and `GRDOS.HLP`, GR-DOS's command help ([`docs/help.md`](docs/help.md)) | | ✓ | ✓ |
 | `AUTOEXEC.BAT`: `PROMPT $P$G` and `PATH A:\` | ✓ | ✓ | ✓ |
 
+The `*16` programs ([`docs/dist16.md`](docs/dist16.md)) have disks of their
+own, the star16 disks: data floppies labelled `STAR16`, not bootable, with
+every `*16` program, TICO and SPROCKET too, and nothing else
+(`scripts/mkstar16`). `make` builds them in `build/linux/star16`, in the
+formats the programs fit on: for 3.5" drives `star16-720k.img` if they fit
+on 720 KB and `star16-1440k.img` if not, and for 5.25" drives
+`star16-1200k.img`, and `star16-360k.img` too if they fit on 360 KB. Today
+that is the 1.44 MB and 1.2 MB disks. `make test-star16` reads each one in
+B: and runs a program from it.
+
 The 360 KB disk's files are frozen. FASTOPEN, IFSFUNC, FILESYS, GRVER, MOVE and LCD.CPI are on C: only. `image/files-360k.txt` (and so on) lists each image's
 files in order, and `make` checks the image against it.
 `build/linux/manifest-360k.txt` (and so on) lists them with their checksums. To
@@ -162,8 +172,8 @@ and memory sizes (`make test-mem-classify`,
 
 ## Releases
 
-CI creates a release when a merge to `main` carries a new `VERSION`. It has
-exactly six assets:
+CI creates a release when a merge to `main` carries a new `VERSION`. Its
+assets are:
 
 | Asset | Contents |
 |---|---|
@@ -171,8 +181,11 @@ exactly six assets:
 | `gr-dos-VERSION-1200k.img` | bootable 1.2 MB floppy image |
 | `gr-dos-VERSION-720k.img` | bootable 720 KB floppy image |
 | `gr-dos-VERSION-360k.img` | bootable 360 KB floppy image |
+| `star16-VERSION-1440k.img` or `star16-VERSION-720k.img` | 3.5" data disk of the `*16` programs, not bootable: the smaller that holds them |
+| `star16-VERSION-1200k.img` | 5.25" 1.2 MB data disk of the `*16` programs, not bootable |
+| `star16-VERSION-360k.img` | the same on a 5.25" 360 KB disk, only if the programs fit on it |
 | `gr-dos-VERSION.zip` | system files, utilities, documentation, build details and logs |
-| `SHA256SUMS` | checksums of the four images and the ZIP |
+| `SHA256SUMS` | checksums of the images and the ZIP |
 
 The ZIP holds no disk images. It unpacks to:
 

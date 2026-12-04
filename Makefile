@@ -237,6 +237,14 @@ TICO         := $(DIST16)/TICO.EXE
 DIST16_EXTRA := $(filter-out $(TICO),$(DIST16_FILES))
 $(if $(filter $(TICO),$(DIST16_FILES)),,$(error dist16/lock has no TICO.EXE))
 
+# The star16 disks (scripts/mkstar16): data floppies, not bootable, with
+# every *16 program, TICO too, and nothing else. Which formats there are
+# depends on the programs' size: for 3.5" drives the smaller of 720 KB and
+# 1.44 MB that holds them all, for 5.25" drives 1.2 MB, and 360 KB too if
+# it holds them all. They are $(STAR16)/star16-FORMATk.img, and release
+# assets as star16-VERSION-FORMATk.img.
+STAR16 := $(BUILD)/star16
+
 # The programs LINK packed (/EXEPACK) are linked again without it for the
 # distribution, in $(BUILD)/image: LINK's EXEPACK loader fails ("Packed file
 # is corrupt") when DOS loads the program in the first 64 KB of memory, as
@@ -320,7 +328,7 @@ ALL_FILES := $(PROGRAMS) $(call dist,$(addprefix $(SRC)/,$(EXTRA_UTILITIES))) $(
 RESERVED = $(sort $(notdir $(CORE) $(filter-out $(DIST16_FILES),$(ALL_FILES)) $(SRC)/CMD/FDISK/FDBOOT.BIN) \
 	CONFIG.SYS GRDOS.ID VERSION)
 
-all: $(addprefix $(SRC)/,$(OUTPUTS)) $(IMAGES) $(MANIFESTS) $(CF)/manifest.txt
+all: $(addprefix $(SRC)/,$(OUTPUTS)) $(IMAGES) $(MANIFESTS) $(CF)/manifest.txt $(STAR16).stamp
 
 # The reference build shares the fetched tools.
 check: $(TOOLS)
@@ -338,7 +346,7 @@ TEST_FORMATS := $(addprefix test-,$(FORMATS))
 TEST_SYS     := $(addprefix test-sys-,$(FORMATS))
 TEST_FLOPPY  := $(addprefix test-floppy-,$(FORMATS))
 
-test: test-help test-dist16 test-mem-human $(TEST_FORMATS) test-utils test-extras $(TEST_FLOPPY) $(TEST_SYS) \
+test: test-help test-dist16 test-mem-human $(TEST_FORMATS) test-utils test-extras $(TEST_FLOPPY) test-star16 $(TEST_SYS) \
 	test-sys-upgrade test-fc test-country \
 	test-keyb test-help-less test-more test-codepage test-printer test-grver test-fdisk test-install test-deploy-cf test-config-include \
 	test-mem-classify test-join-subst test-backup-restore test-filesys test-replace test-move
@@ -387,6 +395,14 @@ $(TEST_FLOPPY): test-floppy-%: $(TESTS)/floppy-%k.img
 	mformat -C -i $(TESTS)/floppy-$*k-b.img -f 1440 -v GRDATA ::
 	scripts/smoke-test --timeout 120 --drive-b $(TESTS)/floppy-$*k-b.img $< tests/floppy/expect-$*k \
 	  $(TESTS)/floppy-$*k
+
+# Each star16 disk in B:, read by GR-DOS booted from A: (tests/star16).
+test-star16: $(TESTS)/star16.img $(STAR16).stamp
+	for f in $(STAR16)/star16-*k.img; do \
+	  n=$$(basename $$f .img); \
+	  cp $$f $(TESTS)/$$n-b.img; \
+	  scripts/smoke-test --drive-b $(TESTS)/$$n-b.img $< tests/star16/expect $(TESTS)/$$n || exit 1; \
+	done
 
 $(TEST_SYS): test-sys-%: $(TESTS)/sys-%k.img
 	rm -f $(TESTS)/sys-$*k-b.img
@@ -704,9 +720,9 @@ fdisk-expect: $(DISK_TEST) $(FDISK_REFERENCE)
 	  sed -i 's/MS-DOS Version 4\.00/GR-DOS Version 4.00/' tests/fdisk/$$t/*.screen; \
 	done
 
-# Release assets (decision 17): the images, a reproducible ZIP of everything
-# else and SHA256SUMS of the images and the ZIP, in $(RELEASE). The ZIP's
-# unpacked tree is kept in $(DIST).
+# Release assets (decision 17): the images, the star16 disks, a reproducible
+# ZIP of everything else and SHA256SUMS of the images and the ZIP, in
+# $(RELEASE). The ZIP's unpacked tree is kept in $(DIST).
 VERSION := $(shell cat VERSION)
 NAME    := gr-dos-$(VERSION)
 DIST    := $(BUILD)/dist
@@ -751,7 +767,11 @@ dist: all release/README.txt LICENSE v4.0/LICENSE scripts/mkzip $(BUILD)/libc16.
 	  && mv ../SHA256SUMS SHA256SUMS
 	scripts/mkzip $(RELEASE)/$(NAME).zip $(DIST)/$(NAME)
 	$(foreach f,$(FORMATS),cp $(BUILD)/gr-dos-$(f)k.img $(RELEASE)/$(NAME)-$(f)k.img;)
-	cd $(RELEASE) && sha256sum $(foreach f,$(FORMATS),$(NAME)-$(f)k.img) $(NAME).zip > SHA256SUMS
+	for f in $(STAR16)/star16-*k.img; do \
+	  cp $$f $(RELEASE)/star16-$(VERSION)-$$(basename $$f | sed 's/^star16-//') || exit 1; \
+	done
+	cd $(RELEASE) && sha256sum $(foreach f,$(FORMATS),$(NAME)-$(f)k.img) star16-$(VERSION)-*k.img $(NAME).zip \
+	  > SHA256SUMS
 	ls -l $(RELEASE)
 
 clean:
@@ -766,8 +786,10 @@ GR-DOS build. Usage: make [TARGET] [VARIABLE=value ...]
 Build
   make, make all           build the boot sector, IO.SYS, GRDOS.SYS,
                            COMMAND.COM, the utilities, the four floppy
-                           images (build/linux/gr-dos-*k.img) and the
-                           CF/hard disk distribution (build/linux/cf)
+                           images (build/linux/gr-dos-*k.img), the star16
+                           disks of the *16 programs, not bootable
+                           (build/linux/star16), and the CF/hard disk
+                           distribution (build/linux/cf)
   make check               build without the branding patches and compare
                            with Microsoft's MS-DOS 4.00 reference build
   make dist                package the release assets in build/linux/release
@@ -783,6 +805,7 @@ Tests (make test runs them all; most boot GR-DOS in QEMU)
   make test                the whole suite
   make test-FORMAT         boot one floppy image (FORMAT: $(FORMATS))
   make test-floppy-FORMAT  boot one format's files, with a data disk in B:
+  make test-star16         read each star16 disk, in B:, and run a program
   make test-sys-FORMAT     FORMAT and SYS a blank disk of the format, boot it
   make test-sys-upgrade    SYS onto an MS-DOS 4.00 disk (MSDOS.SYS, make
                            check's build), boot it before and after
@@ -882,7 +905,7 @@ test-help: scripts/check-help
 	test-grver test-grver-grdos test-grver-msdos msdos-core test-config-include test-codepage $(TEST_CODEPAGE) \
 	test-codepage-screen test-printer $(TEST_PRINTER) test-join-subst join-subst-expect test-backup-restore \
 	backup-restore-expect test-filesys filesys-expect test-replace replace-expect test-move move-expect \
-	test-mem-classify
+	test-mem-classify test-star16
 .DELETE_ON_ERROR:
 
 # Paths of the fetched tools, as shell assignments.
@@ -1224,6 +1247,21 @@ $(CF)/manifest.txt: $(CORE) $(ALL_FILES) $(SRC)/CMD/FDISK/FDBOOT.BIN VERSION scr
 	rm $(BUILD)/all-files.img
 	scripts/dist16 check-dist $(CF) $(DIST16)
 	mv $@.tmp $@
+
+$(STAR16).stamp: $(DIST16_FILES) scripts/mkstar16
+	scripts/mkstar16 $(STAR16) $(DIST16_FILES)
+	touch $@
+
+# The star16 test's disk: the system files and TICO, with the test
+# AUTOEXEC.BAT and COMP's answer.
+$(TESTS)/autoexec-star16/AUTOEXEC.BAT: tests/star16/star16.bat
+	mkdir -p $(@D)
+	sed 's/$$/\r/' $< > $@
+
+$(TESTS)/star16.img: $(CORE) $(SRC)/CMD/COMP/COMP.COM $(TICO) $(TESTS)/autoexec-star16/AUTOEXEC.BAT \
+	$(TESTS)/extras-files/comp.in scripts/mkimage scripts/check-image
+	scripts/mkimage $@ $(SRC) $(SRC)/CMD/COMP/COMP.COM $(TICO) $(TESTS)/autoexec-star16/AUTOEXEC.BAT \
+	  $(TESTS)/extras-files/comp.in
 
 # The *16 programs; a verified copy in build/tools/dist16 is not downloaded
 # again.

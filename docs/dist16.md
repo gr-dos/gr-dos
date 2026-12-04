@@ -43,10 +43,30 @@ release and license, and ends with each one's license text. A program
 under a license that requires its source, such as the GPL, also brings
 that source ([Source licenses](#source-licenses)). TICO.EXE is the only one on the
 boot floppies. It was there before issue #36, and it is pinned, so the
-360 KB disk's files stay frozen ([M5](m5-utilities.md#floppies)). No floppy
-gains a `*16` program automatically. Adding one to a floppy is a separate
-decision, made in the Makefile's `FLOPPY_*` lists with the disk's free
-space in mind.
+360 KB disk's files stay frozen ([M5](m5-utilities.md#floppies)). No boot
+floppy gains a `*16` program automatically. Adding one to a boot floppy is
+a separate decision, made in the Makefile's `FLOPPY_*` lists with the
+disk's free space in mind.
+
+### The star16 disks
+
+Every program is also on the star16 disks: data floppies, not bootable,
+labelled `STAR16`, with the files `scripts/dist16 list` names, TICO and
+`SOURCES.TXT` too, in the lock's order, and nothing else. `make` builds
+them with `scripts/mkstar16` in `build/linux/star16`, and `make dist`
+makes them release assets, `star16-VERSION-FORMATk.img`. The formats
+follow from the programs' size, so they change with the lock, with no
+list to update:
+
+- **3.5":** the smallest disk that holds every file: `720k`, or else
+  `1440k`. One of the two.
+- **5.25":** `1200k` always, and `360k` too if it holds every file.
+
+No program is left out to make a disk fit: `mkstar16` fails if they do not
+fit on a 1.44 MB disk, or on a 1.2 MB one. With the lock as it is (about
+840 KB) the disks are `1440k` and `1200k`. `make test-star16` boots GR-DOS
+with each disk in B:, lists it, compares its `TICO.EXE` with the boot
+disk's and runs `CAT` from it.
 
 ## Discovery
 
@@ -236,7 +256,7 @@ include plicease/sprocket asset=sprocket.exe license-asset=sprocket-exe-license.
 
 `sprocket.exe` is not a `*16` repository's, and its releases also hold the
 Linux and Windows host programs, so `asset=` names it. `SPROCKET.EXE` is
-on no floppy, like the other programs after TICO.
+on no boot floppy, like the other programs after TICO.
 
 ## License overrides
 
@@ -305,8 +325,9 @@ GR-DOS is an **aggregation of separately licensed programs**. Shipping a
 GPL program beside the others, in `C:\DOS` or the ZIP, does not relicense
 the GR-DOS kernel, its utilities, its MIT `*16` programs or GR-DOS as a
 whole, and is not a claim that the distribution is wholly MIT licensed.
-No floppy gains a GPL program: the floppies' files are chosen by the
-Makefile's `FLOPPY_*` lists, and `image/files-*k.txt` must not change.
+No boot floppy gains a GPL program: the floppies' files are chosen by the
+Makefile's `FLOPPY_*` lists, and `image/files-*k.txt` must not change. The
+[star16 disks](#the-star16-disks) have them, with `SOURCES.TXT`.
 
 ### The release's dist16.source
 
@@ -384,6 +405,8 @@ reason, if anything is missing, unverifiable or contradictory:
   assets, kept with the release, not files on a branch. If you hand on a
   card, hand on the ZIP with it, or be ready to provide its `SOURCE`
   directory.
+- **A star16 disk** has the same `SOURCES.TXT`, and not the archives, on
+  the same terms as a card.
 - `SOURCES.TXT` and `SOURCE` exist only when some program is under a
   source license; no program may be named `SOURCES`.
 
