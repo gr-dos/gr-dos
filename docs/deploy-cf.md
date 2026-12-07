@@ -125,9 +125,12 @@ following, in this order:
    INCLUDEFILE=D:\CONFIG.SYS
    ```
 
-4. `AUTOEXEC.BAT`: `PROMPT $P$G` and `PATH C:\DOS`, ending with:
+4. `AUTOEXEC.BAT`: `PROMPT $P$G`, `PATH C:\DOS` and the save directory
+   of the games ([games.md](games.md#saves-grsave)), ending with:
 
    ```bat
+   REM Games save in D:\SAVES, which updates keep (C:\GAMES is replaced)
+   SET GRSAVE=D:\SAVES
    REM User configuration is on persistent storage
    IF EXIST D:\AUTOEXEC.BAT CALL D:\AUTOEXEC.BAT
    ```
@@ -144,11 +147,17 @@ following, in this order:
    and 5202.CPI ([printer.md](printer.md)), GRVER
    ([grver.md](grver.md)), MOVE ([move.md](move.md)), and the other `*16` programs `dist16/lock` pins
    (CAT, CRCSUM, DF, DIFF, EDIT, GZIP, LESS, LS, MD5SUM, PATCH, RETROFCH,
-   TAR, TCL, TERM16, TRUNCATE, UNAME and WHICH, and SPROCKET with its license,
+   TAR, TCL, TERM16, TRUNCATE, UNAME, WHICH and Z16, and SPROCKET with its license,
    SPROCKET.LIC;
    [dist16.md](dist16.md)). The floppy images keep those they carry in the
    root directory.
-7. The volume label, `GRDOS-x_yy` for GR-DOS x.yy, from the
+7. The directory `GAMES`, with the game packages `dist16/lock` pins
+   ([games.md](games.md)): `ZORK1.BAT`, `ZORK2.BAT`, `ZORK3.BAT` and the
+   directory `ZORK123`, as gr-dos/zork123's release has them. The
+   distribution lists them in its own manifest, `games.txt`, by path
+   (`GAMES/ZORK123/ZORK1.Z3`), and each is checked against its SHA-256 like
+   the other files. A distribution without `games.txt` has no `GAMES`.
+8. The volume label, `GRDOS-x_yy` for GR-DOS x.yy, from the
    distribution's `VERSION`: `GRDOS-0_05` for 0.05. A period is not a
    character of a DOS volume label, so an underscore takes its place.
    `VOL C:` and `DIR C:\` show it.
@@ -177,6 +186,13 @@ or changes them, and both are optional.
   them. `COUNTRY=`, `DEVICE=`, `INSTALL=` and the rest go there. A change
   takes effect at the next boot. If there is no `D:\CONFIG.SYS`, the line
   does nothing and nothing is shown.
+
+C:, `C:\GAMES` with it, is the distribution's, and each update replaces
+it: the games there are always the release's. The games' saves go in
+`D:\SAVES` (`GRSAVE`), which no update touches, so they carry over to the
+next release. Keep games you add yourself on D: too, with their saves
+([games.md](games.md#your-own-games)). `D:\AUTOEXEC.BAT` may set another
+`GRSAVE`.
 
 ## update's safety contract
 
@@ -349,7 +365,13 @@ Read from the MS-DOS 4.00 source, and followed by `deploy-cf`:
     show C:'s label. Each sentinel must be read through its letter. CHKDSK on each
     logical drive must report the free space mtools does. At the prompt
     `D:\AUTOEXEC.BAT` set, a typed command must run, which shows the CALL
-    returned.
+    returned. `C:\GAMES` must hold every file of `games.txt` unchanged,
+    and `C:\AUTOEXEC.BAT` set `GRSAVE=D:\SAVES`. This boot writes to the
+    image: `D:\AUTOEXEC.BAT` plays Zork I and III from `C:\GAMES`, and
+    Zork II from a copy of it in `D:\MOVED`, each saving in
+    `D:\SAVES\ZORK123` and returning to its games directory
+    ([games.md](games.md#tests)); the saves must then be on D:, and D:
+    clean.
   - Put a `D:\CONFIG.SYS` with `BREAK=ON`, and hash again. Put a stray
     file on C:, then `update` with a distribution in which a file is
     renamed and another removed, whose `VERSION` is 9.99, and whose
@@ -362,7 +384,8 @@ Read from the MS-DOS 4.00 source, and followed by `deploy-cf`:
     must not change. `C:\CONFIG.SYS` must be the generated one, and
     `D:\CONFIG.SYS` unchanged.
   - Boot again. `D:\CONFIG.SYS` must be used: BREAK is on, and nothing
-    about the include is on the screen.
+    about the include is on the screen. The games' saves have survived
+    the updates: Zork I and Zork II restore theirs from `C:\GAMES`.
 - **`test-deploy-cf-failures`**. `update` must refuse:
   - a blank disk, and a disk without the record;
   - a changed byte in the master boot record's table, or in an extended

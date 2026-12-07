@@ -236,6 +236,10 @@ DIST16_FILES := $(addprefix $(DIST16)/,$(shell scripts/dist16 list))
 TICO         := $(DIST16)/TICO.EXE
 DIST16_EXTRA := $(filter-out $(TICO),$(DIST16_FILES))
 $(if $(filter $(TICO),$(DIST16_FILES)),,$(error dist16/lock has no TICO.EXE))
+# The game packages (issue #133, docs/games.md), which dist16/lock also
+# pins, are fetched with the programs and unpacked in $(DIST16)/GAMES, for
+# the ZIP's GAMES and C:\GAMES; never in DIST16_FILES, so on no floppy or
+# star16 disk.
 
 # The star16 disks (scripts/mkstar16): data floppies, not bootable, with
 # every *16 program, TICO too, and nothing else. Which formats there are
@@ -738,11 +742,14 @@ dist: all release/README.txt LICENSE v4.0/LICENSE scripts/mkzip $(BUILD)/libc16.
 	mkdir -p $(DIST)/$(NAME)/BIN $(RELEASE)
 	cp $(CORE) $(ALL_FILES) $(DIST)/$(NAME)/BIN/
 	if [ -d $(DIST16)/source ]; then cp -R $(DIST16)/source $(DIST)/$(NAME)/SOURCE; fi
+	if [ -d $(DIST16)/GAMES ]; then cp -R $(DIST16)/GAMES $(DIST)/$(NAME)/GAMES; fi
 	scripts/dist16 bin-list $(notdir $(TICO)) > $(BUILD)/dist16-bin.txt
 	scripts/dist16 sources > $(BUILD)/dist16-sources.txt
+	scripts/dist16 games > $(BUILD)/dist16-games.txt
 	{ \
 	  sed -e '/^@DIST16@$$/{r $(BUILD)/dist16-bin.txt' -e 'd;}' \
 	    -e '/^@DIST16_SOURCES@$$/{r $(BUILD)/dist16-sources.txt' -e 'd;}' \
+	    -e '/^@DIST16_GAMES@$$/{r $(BUILD)/dist16-games.txt' -e 'd;}' \
 	    -e 's/@VERSION@/$(VERSION)/g' release/README.txt; \
 	  printf '\n\nGR-DOS\n------\n\n'; cat LICENSE; \
 	  printf '\n\nMS-DOS 4.00 source (v4.0/LICENSE)\n---------------------------------\n\n'; cat v4.0/LICENSE; echo; \
@@ -1234,15 +1241,18 @@ $(foreach f,$(FORMATS),$(eval $(call image_rules,$(f))))
 # The distribution scripts/deploy-cf installs on a CF card or hard disk
 # (issue #14): ALL_FILES but AUTOEXEC.BAT, which deploy-cf writes for C:,
 # with their manifest, the boot sector, FDISK's master boot record and
-# VERSION. The manifest is that of a 2.88 MB image of them, so that the
+# VERSION; and the game packages dist16/lock pins (issue #133,
+# docs/games.md), for C:\GAMES, in GAMES with their own manifest,
+# games.txt. The manifest is that of a 2.88 MB image of them, so that the
 # files are stamped as on the floppies; with EDIT.EXE they no longer fit
 # on a 1.44 MB one, and the manifest does not depend on the format.
 $(CF)/manifest.txt: $(CORE) $(ALL_FILES) $(SRC)/CMD/FDISK/FDBOOT.BIN VERSION scripts/mkimage \
-	scripts/check-image scripts/image-manifest
+	scripts/check-image scripts/image-manifest $(BUILD)/dist16.stamp
 	rm -rf $(CF)
 	mkdir -p $(CF)
 	scripts/mkimage --format 2880 $(BUILD)/all-files.img $(SRC) $(ALL_FILES)
 	cp $(CORE) $(filter-out %/AUTOEXEC.BAT,$(ALL_FILES)) $(SRC)/CMD/FDISK/FDBOOT.BIN VERSION $(CF)/
+	if [ -d $(DIST16)/GAMES ]; then cp -R $(DIST16)/GAMES $(CF)/GAMES && cp $(DIST16)/games.txt $(CF)/; fi
 	scripts/image-manifest $(BUILD)/all-files.img | grep -v '  AUTOEXEC\.BAT$$' > $@.tmp
 	rm $(BUILD)/all-files.img
 	scripts/dist16 check-dist $(CF) $(DIST16)

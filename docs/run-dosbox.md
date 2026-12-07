@@ -29,7 +29,8 @@ Everything is in `build/linux/dosbox`, which `make clean` removes:
 | Path | In DOSBox-X | |
 |---|---|---|
 | `build/linux/dosbox/C/DOS` | `C:\DOS` | copied afresh from `build/linux/cf` each time, so nothing done in DOSBox-X changes the build |
-| `build/linux/dosbox/D` | `D:` | a scratch directory for your files; kept between sessions; the session starts in `D:\` |
+| `build/linux/dosbox/C/GAMES` | `C:\GAMES` | the games of a CF install ([games.md](games.md)), copied afresh each time too |
+| `build/linux/dosbox/D` | `D:` | a scratch directory for your files; kept between sessions; the session starts in `D:\`; games save in `D:\SAVES` |
 | `build/linux/dosbox/dosbox-x.conf` | | the configuration, written each time |
 
 `scripts/run-dosbox` passes the configuration with `-conf`, so your own
@@ -37,6 +38,8 @@ DOSBox-X configuration is not loaded. It sets:
 
 - `[dos] ver = 4.0`: DOSBox-X reports DOS 4.00 (`VER`). Many of MS-DOS
   4.00's utilities refuse any other version.
+- `[config] set grsave = D:\SAVES`, as a CF install's `AUTOEXEC.BAT`
+  sets it, so the games save on D: ([games.md](games.md#saves-grsave)).
 - `[config] set path = C:\DOS`, and `[dos] drive z expand path = false`:
   `PATH` is `C:\DOS` alone, not DOSBox-X's
   `Z:\;Z:\SYSTEM;Z:\BIN;Z:\DOS;…`. So a name runs GR-DOS's program, not

@@ -12,6 +12,11 @@
 # and right after a program whose include has license-asset= (dist16/config):
 # license-asset REPO ASSET NAME SIZE SHA256
 # skip REPO KIND REASON
+# and after the programs, each game package (dist16/config game), the files
+# it unpacks under GAMES, and the notices among them (game-notice):
+# game REPO TAG COMMIT ASSET SIZE SHA256 SPDX LICENSE LICENSE_SHA256
+# file REPO PATH SIZE SHA256
+# game-notice REPO PATH WHAT
 skip gr-dos/agi16 unavailable no release
 program gr-dos/cat16 v0.02 1752f2c749fd818f49932101e3b679daf70569d2 cat.exe CAT.EXE 5678 7188c564c6413331c87b908f5baff876f42ced029b6d0027c7af380ff67bac12 MIT LICENSE a22780350c1d4bc362d0a348892255666e54e529a4d5d1999b38c1f68949dbfe
 program gr-dos/crcsum16 v0.03 87ccbadf42e14f23a8ca44b9efd394008d8e3f07 crcsum.exe CRCSUM.EXE 5948 0684f5394538d492c4e1b6216ffe32d5f463acb450569ce18dbc573de5ff6df1 MIT LICENSE a22780350c1d4bc362d0a348892255666e54e529a4d5d1999b38c1f68949dbfe
@@ -50,3 +55,17 @@ program gr-dos/z16 v0.02 7a220f2030744bf5061f52fa0f457cc556df1b92 z16.exe Z16.EX
 program plicease/sprocket v0.8.0 4d7ddb079ff293d36e531a8c43e91e37dd38e08a sprocket.exe SPROCKET.EXE 34268 7f382487672552e58dc7ebdea6aadffc879c96b2978b364d618e781ae253558a MIT LICENSE a22780350c1d4bc362d0a348892255666e54e529a4d5d1999b38c1f68949dbfe
 license-asset plicease/sprocket sprocket-exe-license.txt SPROCKET.LIC 1069 a22780350c1d4bc362d0a348892255666e54e529a4d5d1999b38c1f68949dbfe
 program tico-edit/tico16 v0.04 99307f387328eb55f4d8f08cba439b3dcf0b6d0a tico.exe TICO.EXE 19702 73009d6efcbbc4fc926aaaad6141bce83cd5302453f961c8bf4f36449bf13534 MIT LICENSE a22780350c1d4bc362d0a348892255666e54e529a4d5d1999b38c1f68949dbfe
+game gr-dos/zork123 v0.02 b5b156038a016afcf1ef85cc59e0c6cf502170f3 zork123-0.02.zip 195505 e3028f1d23493de222ebc9e46583f2dab5cbaf9f43a98eb4621453ee782fca39 MIT LICENSE a22780350c1d4bc362d0a348892255666e54e529a4d5d1999b38c1f68949dbfe
+file gr-dos/zork123 ZORK1.BAT 273 59fdaed5b026ec1366ee2d7f7c49b6da79500859065b26723dcbb628c528b179
+file gr-dos/zork123 ZORK123/LICENSE.TXT 1087 820ff92d890bd6b411c38249f050d652ffb76c1bc750268be23fd75f4fc67f29
+file gr-dos/zork123 ZORK123/PROVENAN.TXT 2130 7962638d8df231edaaf7e57cd0d12ac71af5c2d1d4dd4c5abde30af17902d520
+file gr-dos/zork123 ZORK123/README.TXT 2225 92f2a33d57d4855edcd4cc301af582a767fb09013f23e157a91f7c05943c4668
+file gr-dos/zork123 ZORK123/ZORK1.Z3 86838 37084966477dff679282de42974b2077156b1bd68fad92a65d4ea94d8eb64d79
+file gr-dos/zork123 ZORK123/ZORK123.LIC 1090 9be140b9f624f623eda303b1c504380471bd14baa725231060abe91a4e5ed18d
+file gr-dos/zork123 ZORK123/ZORK2.Z3 92524 3ae7d5558943e9721f3e4b273c8a7faec1a03a604e1ae4ee1cde472c21cb24ac
+file gr-dos/zork123 ZORK123/ZORK3.Z3 87984 b637a242865d059890184164ce8dec28554cc80901dcbf26c740b2d1ed0d4eb8
+file gr-dos/zork123 ZORK2.BAT 274 34c3f5ed5d9e98a9791443c79f75ef8e21f5d4651e88f778d2f6f60de343cf6d
+file gr-dos/zork123 ZORK3.BAT 275 bab5e1f45a82edda707d1b184040f69ded88b604e4fde0834a060b79bf489132
+game-notice gr-dos/zork123 ZORK123/LICENSE.TXT Microsoft's MIT license, for the story files
+game-notice gr-dos/zork123 ZORK123/ZORK123.LIC zork123's MIT license, for the launchers and the packaging
+game-notice gr-dos/zork123 ZORK123/PROVENAN.TXT where each story file comes from: repository, commit, path and SHA-256

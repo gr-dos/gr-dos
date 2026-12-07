@@ -66,8 +66,12 @@ F<build/linux/cf>, made by C<make>): F<manifest.txt>, the files it lists,
 F<MSBOOT.BIN>, F<FDBOOT.BIN> and F<VERSION>.  C:'s root gets IO.SYS and
 the kernel first (F<GRDOS.SYS>, the name F<MSBOOT.BIN> looks for; issue
 #126), COMMAND.COM, and a generated F<CONFIG.SYS> (with
-C<INCLUDEFILE=D:\CONFIG.SYS>), F<AUTOEXEC.BAT> (with C<PATH C:\DOS>, calling
-F<D:\AUTOEXEC.BAT>) and F<GRDOS.ID>; the other files go in F<C:\DOS>.
+C<INCLUDEFILE=D:\CONFIG.SYS>), F<AUTOEXEC.BAT> (with C<PATH C:\DOS> and
+C<SET GRSAVE=D:\SAVES>, calling F<D:\AUTOEXEC.BAT>) and F<GRDOS.ID>; the
+other files go in F<C:\DOS>.  If the distribution has F<games.txt>, a
+manifest of the game packages' files under F<GAMES> (issue #133), they go
+in F<C:\GAMES>, in the directories they name; games save in
+F<D:\SAVES>, which updates never touch.
 C: is labelled C<GRDOS-x_yy> for the distribution's F<VERSION> x.yy, in
 the boot sector and in the root's last entry; a version that does not
 give such a label of at most 11 characters is refused.
@@ -170,7 +174,50 @@ sub load_dist ($dir) {
   $d{mbr_code} = substr $fdboot, 0x600, 446;
   ($d{version}) = slurp("$dir/VERSION") =~ /^(\S+)/ or fail "$dir/VERSION: empty";
   $d{label} = volume_label($d{version}, "$dir/VERSION");
+  $d{games} = load_games($dir);
   return \%d;
+}
+
+# The game packages (issue #133, docs/games.md), if the distribution has
+# them: games.txt, a manifest like manifest.txt's of the files under GAMES,
+# by their paths (GAMES/ZORK1.BAT, GAMES/ZORK123/ZORK1.Z3), each checked.
+# They are C:\GAMES's tree: [ entries ], with a directory's in children,
+# in the manifest's order; or undef with no games.txt.
+sub load_games ($dir) {
+  return undef unless -e "$dir/games.txt";
+  my $name_re = qr/[A-Z0-9_\$~!#%&'(){}^\@`\-]{1,8}(?:\.[A-Z0-9_\$~!#%&'(){}^\@`\-]{1,3})?/;
+  my %device = map { $_ => 1 } qw( CON PRN AUX NUL CLOCK$ COM1 COM2 COM3 COM4 LPT1 LPT2 LPT3 );
+  my(@top, %dirs, %seen);
+  for my $line (split /\n/, slurp("$dir/games.txt")) {
+    my($sha, $size, $attrs, $y, $mo, $da, $h, $mi, $s, $path) = $line =~
+      /^([0-9a-f]{64})\s+(\d+)\s+([-RHSA]{4})\s+(\d{4})-(\d\d)-(\d\d) (\d\d):(\d\d):(\d\d)\s+(\S+)\z/
+      or fail "$dir/games.txt: bad line: $line";
+    my @parts = split m{/}, $path, -1;
+    @parts >= 2 && $parts[0] eq 'GAMES' && !grep { !/^$name_re\z/ || $device{s/\..*//r} } @parts
+      or fail "$dir/games.txt: bad path $path";
+    length("\\$path") <= 64 or fail "$dir/games.txt: $path is longer than DOS's 64 characters";
+    !$seen{lc $path}++ && !$dirs{lc $path} or fail "$dir/games.txt: $path is listed twice, or is also a directory";
+    my $data = slurp("$dir/$path");
+    length $data == $size && sha256_hex($data) eq $sha or fail "$dir/$path: does not match games.txt";
+    my $attr = 0;
+    $attr |= $attr_bit{$_} for grep { $_ ne '-' } split //, $attrs;
+    my $mtime = timegm($s, $mi, $h, $da, $mo - 1, $y);
+    # Its directories, made as they are first named, stamped as it is.
+    my $list = \@top;
+    for my $k (1 .. $#parts - 1) {
+      my $p = lc join '/', @parts[1 .. $k];
+      fail "$dir/games.txt: GAMES/$p is both a file and a directory" if $seen{"games/$p"};
+      if(!$dirs{"games/$p"}) {
+        my $d = { name => $parts[$k], attr => 0x10, mtime => $mtime, utc => 1, children => [] };
+        push @$list, $d;
+        $dirs{"games/$p"} = $d;
+      }
+      $list = $dirs{"games/$p"}{children};
+    }
+    push @$list, { name => $parts[-1], data => $data, attr => $attr, mtime => $mtime, utc => 1 };
+  }
+  fail "$dir/games.txt lists no files" unless @top;
+  return \@top;
 }
 
 # C:'s volume label for GR-DOS version x.yy: GRDOS-x_yy, as a period is
@@ -464,6 +511,8 @@ sub system_files ($dist, $l, $disk_id, $now) {
       REM so keep your own settings in D:\AUTOEXEC.BAT.
       PROMPT $P$G
       PATH C:\DOS
+      REM Games save in D:\SAVES, which updates keep (C:\GAMES is replaced)
+      SET GRSAVE=D:\SAVES
       REM User configuration is on persistent storage
       IF EXIST D:\AUTOEXEC.BAT CALL D:\AUTOEXEC.BAT
       END
@@ -474,7 +523,8 @@ sub system_files ($dist, $l, $disk_id, $now) {
   );
   my @f = $dist->{files}->@*;
   return ((grep { $in_root{$_->{name}} } @f), @gen,
-    { name => 'DOS', attr => 0x10, mtime => $now, children => [grep { !$in_root{$_->{name}} } @f] });
+    { name => 'DOS', attr => 0x10, mtime => $now, children => [grep { !$in_root{$_->{name}} } @f] },
+    ($dist->{games} ? { name => 'GAMES', attr => 0x10, mtime => $now, children => $dist->{games} } : ()));
 }
 
 sub system_image ($dist, $l, $disk_id, $now) {

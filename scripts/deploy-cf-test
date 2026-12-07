@@ -5,6 +5,7 @@ use warnings;
 use Digest::SHA;
 use File::Basename qw( dirname );
 use File::Copy qw( copy );
+use IO::Handle;
 
 # ABSTRACT: Test scripts/deploy-cf on disposable disk images
 
@@ -26,8 +27,10 @@ reports, and check that the tool chose the geometry SeaBIOS gives DOS,
 and the partitions with F<scripts/partition-table --chs>; and that
 F<C:\DOS\SOURCES.TXT> is installed, with the licenses of each program
 under a source license, such as the GPL, and where its source is, or is
-absent if there is none (issue #56); and that F<C:\CONFIG.SYS> is the
-generated one, ending C<INCLUDEFILE=D:\CONFIG.SYS> (issue #68);
+absent if there is none (issue #56); that F<C:\CONFIG.SYS> is the
+generated one, ending C<INCLUDEFILE=D:\CONFIG.SYS> (issue #68); and that
+F<C:\GAMES> holds every file of the distribution's F<games.txt>,
+unchanged, and F<C:\AUTOEXEC.BAT> sets C<GRSAVE=D:\SAVES> (issue #133);
 
 =item 2.
 
@@ -44,8 +47,12 @@ F<D:\AUTOEXEC.BAT> exactly once, reads each sentinel through its drive
 letter, and CHKDSK reports for each logical drive the free space mtools
 does; FASTOPEN, TREE and GRAPHICS run from C:\DOS, and FASTOPEN and
 GRAPHICS stay resident; each *16 program F<dist16/lock> pins runs from
-C:\DOS and gives the version the lock pins; at the prompt D: set, a typed
-command runs;
+C:\DOS and gives the version the lock pins; Zork I and III run from their
+launchers in C:\GAMES, and Zork II from a copy of the games root in
+F<D:\MOVED>, each showing its title, saving under GRSAVE in
+F<D:\SAVES\ZORK123> and returning to its games directory (this boot's
+writes are kept, C<--persist>); at the prompt D: set, a typed command
+runs; then the three saves are Quetzal files on D:, and D: is clean;
 
 =item 4.
 
@@ -58,7 +65,8 @@ F<D:\CONFIG.SYS> must be unchanged, and the hash must not change;
 
 =item 5.
 
-boot it again: F<D:\CONFIG.SYS> is used, so BREAK is on.
+boot it again: F<D:\CONFIG.SYS> is used, so BREAK is on; and the saves
+survived the updates: Zork I and Zork II restore theirs from C:\GAMES.
 
 =back
 
@@ -225,6 +233,66 @@ sub check_sources ($img, $r, $out) {
   ok($rc == 0 && slurp("$out/SOURCES.TXT") eq slurp("$dist/SOURCES.TXT"), 'C:\DOS\SOURCES.TXT is installed, unchanged');
 }
 
+# The game packages (issue #133): the distribution's games.txt, as
+# [ [path, sha256] ], or none.
+sub dist_games ($dir) {
+  return () unless -f "$dir/games.txt";
+  return map { my @f = split ' '; [ $f[-1], $f[0] ] } split /\n/, slurp("$dir/games.txt");
+}
+
+# C:\GAMES: each file of games.txt, unchanged; and C:\AUTOEXEC.BAT
+# setting GRSAVE=D:\SAVES.
+sub check_games ($img, $r, $out) {
+  my @games = dist_games($dist);
+  ok(scalar @games, 'the distribution has games (games.txt)');
+  my $bad = 0;
+  for my $g (@games) {
+    my $data = mread($img, $r->{sys_start}, $g->[0], $out);
+    $bad++ unless defined $data && Digest::SHA::sha256_hex($data) eq $g->[1];
+  }
+  ok(!$bad, 'C:\GAMES has every file of games.txt, unchanged: ' . join ' ', map { $_->[0] } @games);
+  ok((mread($img, $r->{sys_start}, 'AUTOEXEC.BAT', $out) // '') =~ /^SET GRSAVE=D:\\SAVES\r$/m,
+    'C:\AUTOEXEC.BAT sets GRSAVE=D:\SAVES');
+}
+
+# The games played at each boot, by D:\AUTOEXEC.BAT: each from its
+# launcher, in C:\GAMES or in a copy of the games root, D:\MOVED, with the
+# commands of D:\xx.IN, through COMMAND /C so that the game reads them
+# (z16's stream mode) and writes to AUX. The first boot saves each game,
+# under the name z16 offers, in GRSAVE's D:\SAVES\ZORK123; the second,
+# after the updates, restores Zork I's save, and Zork II's, which was made
+# in D:\MOVED.
+my %game_input = (
+  'Z1.IN' => ['open mailbox', 'take leaflet', 'save', '', 'quit', 'y'],
+  'Z2.IN' => ['save', '', 'quit', 'y'],
+  'Z3.IN' => ['save', '', 'quit', 'y'],
+  'R1.IN' => ['restore', '', 'inventory', 'quit', 'y'],
+  'R2.IN' => ['restore', '', 'quit', 'y'],
+);
+my $shell = 'C:\COMMAND.COM /C';
+my @game_bat = ('SET>AUX', 'C:', 'CD \GAMES', 'IF EXIST D:\SAVES\ZORK123\ZORK1.SAV GOTO RESTORE',
+  "$shell ZORK1 <D:\\Z1.IN >AUX", 'CD>AUX', "$shell ZORK3 <D:\\Z3.IN >AUX", 'CD>AUX',
+  'MD D:\MOVED', 'XCOPY C:\GAMES D:\MOVED /S >AUX', 'D:', 'CD \MOVED', "$shell ZORK2 <D:\\Z2.IN >AUX", 'CD>AUX',
+  'CD \\', 'C:', 'GOTO GAMESEND',
+  ':RESTORE', "$shell ZORK1 <D:\\R1.IN >AUX", 'CD>AUX', "$shell ZORK2 <D:\\R2.IN >AUX", 'CD>AUX',
+  ':GAMESEND', 'CD \\');
+my %title = (1 => ['ZORK I: The Great Underground Empire', 'Release 119 / Serial number 880429'],
+  2 => ['ZORK II: The Wizard of Frobozz', 'Release 63 / Serial number 860811'],
+  3 => ['ZORK III: The Dungeon Master', 'Release 25 / Serial number 860811']);
+sub game_opens ($n) { map { "^\Q$_\E\$" } $title{$n}->@* }
+sub game_file ($what, $n) { "^\Q$what\E (to|from) file \\[\Q@{[ 'D:\SAVES\ZORK123\ZORK' ]}$n.SAV\E\\]: \$" }
+my $dir_re = sub ($dir) { "^\Q$dir\E\$" };
+my %game_expect = (
+  save => [ $dir_re->('GRSAVE=D:\SAVES'),
+    game_opens(1), '^West of House$', '^>take leaflet$', '^Taken\.$', game_file('Save', 1), '^Ok\.$', $dir_re->('C:\GAMES'),
+    game_opens(3), '^Endless Stair$', game_file('Save', 3), '^Ok\.$', $dir_re->('C:\GAMES'),
+    '^ +10 File\(s\) copied$', game_opens(2), game_file('Save', 2), '^Ok\.$', $dir_re->('D:\MOVED'),
+    'count 0 ^\[Save failed' ],
+  restore => [ $dir_re->('GRSAVE=D:\SAVES'),
+    game_opens(1), game_file('Restore', 1), '^Ok\.$', '^>inventory$', '^  A leaflet$', $dir_re->('C:\GAMES'),
+    game_opens(2), game_file('Restore', 2), '^Ok\.$', $dir_re->('C:\GAMES'), 'count 0 ^\[Restore failed' ],
+);
+
 # C:\CONFIG.SYS as deploy-cf generates it (issue #68): the defaults, then
 # the user's D:\CONFIG.SYS, if there is one.
 my $config_sys = join '', map { "$_\r\n" } 'REM GR-DOS system defaults. Every deploy-cf update replaces C:,',
@@ -295,7 +363,15 @@ sub c_files ($img, $r) {
 sub dist_files ($dir) {
   my %root = map { $_ => 1 } 'IO.SYS', kernel_of($dir), 'COMMAND.COM';
   my @n = map { (split ' ')[-1] } split /\n/, slurp("$dir/manifest.txt");
-  return join ' ', sort +(map { $root{$_} ? $_ : "DOS/$_" } @n), qw( AUTOEXEC.BAT CONFIG.SYS GRDOS.ID DOS/ );
+  # And C:\GAMES's tree, its directories' names ending in /.
+  my %games;
+  for my $g (dist_games($dir)) {
+    my $path = $g->[0];
+    $games{$path} = 1;
+    $games{"$path/"} = 1 while $path =~ s{/[^/]+\z}{};
+  }
+  return join ' ', sort +(map { $root{$_} ? $_ : "DOS/$_" } @n), qw( AUTOEXEC.BAT CONFIG.SYS GRDOS.ID DOS/ ),
+    keys %games;
 }
 
 sub test_size ($size, $out) {
@@ -316,6 +392,7 @@ sub test_size ($size, $out) {
   ok($table =~ /^mbr 1 80 0[146] 0\/1\/1 /m && $table =~ /^mbr 2 00 05 /m
     && (() = $table =~ /^ebr \d+ 1 00 0[146] /mg) == $n, "partition table: C: active, $n logical drives");
   check_sources($img, $r, $out);
+  check_games($img, $r, $out);
   my $version = dist_version($dist);
   check_label($img, $r, $version, 'provision');
   ok((mread($img, $r->{sys_start}, 'CONFIG.SYS', $out) // '') eq $config_sys,
@@ -347,14 +424,19 @@ sub test_size ($size, $out) {
   my @dist16 = dist16_programs();
   push @extras, 'CTTY AUX', (map { "$_->{name} $_->{args}" } @dist16), 'CTTY CON';
   spew("$out/AUTOEXEC.BAT", join "\r\n", '@ECHO OFF', 'ECHO GRDOS-USER-AUTOEXEC>AUX', 'VER>AUX', 'PATH>AUX', 'BREAK>AUX',
-    'TYPE C:\GRDOS.ID>AUX', 'VOL C:>AUX', 'DIR C:\>AUX', @bat, @extras, 'PROMPT GR$G', '');
+    'TYPE C:\GRDOS.ID>AUX', 'VOL C:>AUX', 'DIR C:\>AUX', @bat, @extras, @game_bat, 'PROMPT GR$G', '');
   must('mcopy', '-i', at($img, $r->{logical}[0][1]), "$out/AUTOEXEC.BAT", '::');
+  for my $f (sort keys %game_input) {
+    spew("$out/$f", join '', map { "$_\r\n" } $game_input{$f}->@*);
+    must('mcopy', '-i', at($img, $r->{logical}[0][1]), "$out/$f", '::');
+  }
   # The boot's expected output, written to $path. What DOS must find free on
   # each drive is what mtools finds, so it is read just before each boot.
   # Without D:\CONFIG.SYS, BREAK is off, as before issue #68; with it, on.
   # VOL C: and DIR C:\ give the label (issue #97).
   my $vol = "^ Volume in drive C is \Q@{[label_of($version) =~ s/ +\z//r]}\E *\$";
-  my $expect = sub ($path, $break) {
+  # The games save at the first boot, and restore after the updates.
+  my $expect = sub ($path, $break, $games) {
     my @expect;
     my $letter = 'D';
     for my $l ($r->{logical}->@*) {
@@ -364,18 +446,29 @@ sub test_size ($size, $out) {
       $letter++;
     }
     spew($path, join "\n", '^GRDOS-USER-AUTOEXEC$', '^GR-DOS Version 4\.00$', '^PATH=C:\\\\DOS$',
-      "^BREAK is $break\$", '^layout 1$', $vol, $vol, ' Directory of  C:\\\\$', '^COMMAND +COM ', @expect, '^FASTOPEN installed$', '^\\xC0\\xC4{3}DOS$',
+      "^BREAK is $break\$", '^layout 1$', $vol, $vol, ' Directory of  C:\\\\$', '^COMMAND +COM ', @expect, '^FASTOPEN installed$', '^\\xC3\\xC4{3}DOS$', '^\\xC0\\xC4{3}GAMES$',
       '^  [0-9A-F]{6}      FASTOPEN     [0-9A-F]{6}     Program +$',
       '^  [0-9A-F]{6}      GRAPHICS     [0-9A-F]{6}     Program +$',
       (map { "(?i)\\b\Q$_->{stem}\E\\b.*\\b\Q$_->{version}\E\\b" } @dist16),
-      '^GRDOS-TEST-END$', 'count 1 ^GRDOS-USER-AUTOEXEC$', '');
+      $game_expect{$games}->@*, '^GRDOS-TEST-END$', 'count 1 ^GRDOS-USER-AUTOEXEC$', '');
   };
-  $expect->("$out/expect-off", 'off');
-  my @boot = ("$root/scripts/hd-boot-test", '--chs', $drive, '--timeout', 120, '--prompt', '^GR>$',
-    '--type', 'ECHO GRDOS-TEST-END>AUX', $img);
-  ($rc) = run(@boot, "$out/expect-off", "$out/boot-provisioned");
+  $expect->("$out/expect-off", 'off', 'save');
+  my @boot = ("$root/scripts/hd-boot-test", '--chs', $drive, '--timeout', 180, '--prompt', '^GR>$',
+    '--type', 'ECHO GRDOS-TEST-END>AUX');
+  # This boot's writes are kept: the games' saves, on D:.
+  ($rc) = run(@boot, '--persist', $img, "$out/expect-off", "$out/boot-provisioned");
   ok($rc == 0, 'boots from C:, runs D:\AUTOEXEC.BAT once and returns to the prompt');
   ok(screen_quiet("$out/boot-provisioned"), 'with no D:\CONFIG.SYS, the include is silent');
+  ok($rc == 0, 'Zork I, II and III start from their launchers in C:\GAMES and in a moved copy, D:\MOVED, save'
+    . ' with GRSAVE, and return to the games directory');
+  for my $n (1 .. 3) {
+    my $save = mread($img, $r->{logical}[0][1], "SAVES/ZORK123/ZORK$n.SAV", $out) // '';
+    ok(substr($save, 0, 4) eq 'FORM' && substr($save, 8, 4) eq 'IFZS', "D:\\SAVES\\ZORK123\\ZORK$n.SAV is a Quetzal save");
+  }
+  my($fsck_rc) = run('sh', '-c', "dd if=$img of=$out/d.img bs=512 skip=$r->{logical}[0][1] count=$r->{logical}[0][2]"
+    . " status=none && fsck.fat -n $out/d.img");
+  ok($fsck_rc == 0, 'fsck.fat finds D: clean after the games saved');
+  unlink "$out/d.img";
 
   # The user's D:\CONFIG.SYS (issue #68), which updates must keep.
   my $user_config = "BREAK=ON\r\n";
@@ -422,9 +515,10 @@ sub test_size ($size, $out) {
     'after the updates, C:\CONFIG.SYS is the generated one');
   ok((mread($img, $r->{logical}[0][1], 'CONFIG.SYS', $out) // '') eq $user_config,
     'the updates keep D:\CONFIG.SYS');
-  $expect->("$out/expect-on", 'on');
-  ($rc) = run(@boot, "$out/expect-on", "$out/boot-updated");
+  $expect->("$out/expect-on", 'on', 'restore');
+  ($rc) = run(@boot, $img, "$out/expect-on", "$out/boot-updated");
   ok($rc == 0, 'boots after the updates, with D:\CONFIG.SYS used: BREAK is on');
+  ok($rc == 0, 'the games\' saves survive the updates: Zork I and Zork II restore them from C:\GAMES');
   ok(screen_quiet("$out/boot-updated"), '... and nothing about the include on the screen');
   unlink $img unless $failed;
 }
@@ -552,6 +646,7 @@ sub test_failures ($out) {
 }
 
 sub main (@args) {
+  STDOUT->autoflush(1);
   my($what, $out) = @args;
   die "usage: $0 512m|2g|4g|8g|failures OUTDIR\n" unless @args == 2 && ($disks{$what} || $what eq 'failures');
   -f "$dist/manifest.txt" or die "$dist: no distribution (run make)\n";

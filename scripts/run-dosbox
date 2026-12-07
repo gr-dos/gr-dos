@@ -33,10 +33,16 @@ In F<WORKDIR> (F<build/linux/dosbox>):
 A fresh copy of the distribution each time, so nothing done in DOSBox-X
 changes the build.
 
+=item F<C/GAMES>
+
+The games of F<CFDIR/games.txt>, as a CF install's C:\GAMES has them
+(issue #133), copied afresh each time too.
+
 =item F<D>
 
 A data directory, mounted as D: and kept between runs; the session starts
-in it.
+in it. C<GRSAVE> is F<D:\SAVES>, as on a CF install, so games' saves are
+kept there.
 
 =item F<dosbox-x.conf>
 
@@ -99,7 +105,7 @@ make_path("$work/C/DOS", "$work/D");
 # full path of MOUNT, since Z: is not on PATH.
 sub config (@autoexec) {
   return join "\n", '[dos]', 'ver = 4.0', 'drive z expand path = false', '',
-    '[config]', 'set path = C:\\DOS', 'set prompt = $P$G', '',
+    '[config]', 'set path = C:\\DOS', 'set prompt = $P$G', 'set grsave = D:\\SAVES', '',
     '[autoexec]', '@ECHO OFF', qq{Z:\\SYSTEM\\MOUNT -q C "$work/C"}, qq{Z:\\SYSTEM\\MOUNT -q D "$work/D"},
     @autoexec, '';
 }
@@ -158,11 +164,20 @@ if($intercepts) {
 for my $f (@files) {
   copy("$cf/$f", "$work/C/DOS/$f") or die "$cf/$f: $!\n";
 }
+# The games, in C:\GAMES as on a CF install (issue #133, docs/games.md).
+if(-f "$cf/games.txt") {
+  for my $f (map { (split ' ')[-1] } split /\n/, slurp("$cf/games.txt")) {
+    $f =~ m{^GAMES/(?:[A-Z0-9_\$~!#%&'(){}^\@`.-]+/)*[A-Z0-9_\$~!#%&'(){}^\@`.-]+\z} or die "$cf/games.txt: bad path $f\n";
+    make_path("$work/C/" . ($f =~ s{/[^/]+\z}{}r));
+    copy("$cf/$f", "$work/C/$f") or die "$cf/$f: $!\n";
+  }
+}
 spew("$work/dosbox-x.conf", config(
   'D:',
   'ECHO GR-DOS\'s full distribution is in C:\\DOS, on the PATH; D: is ' . "$work/D.",
   'ECHO The DOS kernel and shell are DOSBox-X, not GR-DOS (docs/run-dosbox.md).',
   'ECHO DOSBox-X runs its own ATTRIB and MORE: type C:\\DOS\\ATTRIB and C:\\DOS\\MORE.',
+  (-f "$cf/games.txt" ? 'ECHO The games are in C:\\GAMES; saves go in D:\\SAVES (GRSAVE).' : ()),
   'ECHO ON',
 ));
 exec $dosbox, '-conf', "$work/dosbox-x.conf", '-fastlaunch', @args or die "$dosbox: $!\n";

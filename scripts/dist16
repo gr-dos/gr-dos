@@ -10,6 +10,7 @@ use File::Path qw( make_path remove_tree );
 use File::Temp qw( tempdir );
 use Getopt::Long qw( GetOptionsFromArray );
 use Archive::Tar ();
+use Compress::Raw::Zlib ();
 use IO::Uncompress::Gunzip ();
 use IO::Uncompress::Unzip ();
 use JSON::PP ();
@@ -25,6 +26,8 @@ use JSON::PP ();
  scripts/dist16 [OPTIONS] notices DEST # each program's provenance and license
  scripts/dist16 [OPTIONS] bin-list     # README.txt lines for the ZIP's BIN
  scripts/dist16 [OPTIONS] sources      # README.txt's corresponding source section
+ scripts/dist16 [OPTIONS] games        # README.txt's section on the games
+ scripts/dist16 [OPTIONS] games-list   # the game files, under GAMES
  scripts/dist16 [OPTIONS] check-dist DIR DEST  # the ZIP's tree or the CF files: source, licenses
 
 =head1 DESCRIPTION
@@ -125,6 +128,31 @@ license. The lock has an C<override> line after the program's, and the
 report says the license is the override's, not GitHub's. A program in
 the lock under the override's SPDX must have that line, and its
 notices, or the lock is refused.
+
+=item game OWNER/NAME [tag=TAG] asset=FILE.zip [checksum=FILE] [requires=OWNER/NAME@TAG...] [license-file=PATH]
+
+A game package (issue #133, F<docs/games.md>), named here, never
+discovered: the release's ZIP archive C<asset=>, which unpacks into
+F<GAMES> (the release ZIP's, and C:\GAMES), checked against the release's
+C<sha256sum> file C<checksum=>. Its repository's license must be one of
+the C<license>s. C<requires=> is a program the launchers run, which the
+lock must ship, at that release or later. C<license-file=> is the
+package's copy of the repository's license, which must be the same text
+but for line ends. The archive must hold only regular files and
+directories with safe, DOS 8.3 paths in capitals, launchers (F<.BAT>, CR
+LF) at its root beside a directory of the game's files, and no name
+another package, GR-DOS or a program has there. The lock pins it on a
+C<game> line, after the programs, then a C<file> line for each file it
+unpacks, then its C<game-notice> lines. C<fetch> unpacks it into
+F<DEST/GAMES> only if it gives exactly those files, and writes
+F<DEST/games.txt>, their manifest for the CF install. A game that cannot
+be shipped makes C<resolve> fail.
+
+=item game-notice OWNER/NAME PATH WHAT
+
+A license or notice in a game's package, such as zork123's
+F<ZORK123/LICENSE.TXT>, and what it is: the release ZIP's README carries
+it in full, after the programs' licenses.
 
 =item source-license SPDX...
 
@@ -232,6 +260,20 @@ my @OVERRIDE = qw( repo github spdx license sha256 );
 # Right after a program whose include has license-asset= (issue #37): the
 # release's license notice asset, and its DOS name.
 my @LICENSE_ASSET = qw( repo asset name size sha256 );
+# A game package (issue #133), after the programs: its release's archive,
+# then each file it unpacks, under GAMES, and each notice among them.
+my @GAME = qw( repo tag commit asset size sha256 spdx license license_sha256 );
+my @FILE = qw( repo path size sha256 );
+# game-notice REPO PATH WHAT..., the rest of the line being what it is.
+
+# Where the game packages unpack, in the release ZIP and on C:, and the
+# CF staging's manifest of them.
+my $GAMES = 'GAMES';
+my $GAMES_MANIFEST = 'games.txt';
+# The longest path DOS takes, from the root's backslash: \GAMES\...
+my $MAX_PATH = 64;
+# DOS's device names, which no file or directory can have.
+my %DEVICE = map { $_ => 1 } qw( CON PRN AUX NUL CLOCK$ COM1 COM2 COM3 COM4 LPT1 LPT2 LPT3 );
 
 # A license-asset's DOS name: the program's, with this extension.
 sub lic_name ($name) { base($name) . '.LIC' }
@@ -320,7 +362,8 @@ sub api ($path) {
 }
 
 sub read_config ($path) {
-  my %c = (discover => [], exclude => {}, include => {}, license => {}, source_license => {}, override => {}, order => [], prefer => 'exe');
+  my %c = (discover => [], exclude => {}, include => {}, license => {}, source_license => {}, override => {}, order => [], prefer => 'exe',
+    game => {}, game_notice => {});
   my $prefer_line;
   my $n = 0;
   for my $line (split /\n/, slurp($path)) {
@@ -387,6 +430,30 @@ sub read_config ($path) {
         die "$where: $_ is not a license with a version (such as GPL-2.0-or-later)\n" if spdx_base($_) eq $_;
         $c{source_license}{$_} = 1;
       }
+    } elsif($cmd eq 'game') {
+      my $usage = "$where: game OWNER/NAME [tag=TAG] asset=FILE.zip [checksum=FILE] [requires=OWNER/NAME\@TAG...] [license-file=PATH]\n";
+      die $usage unless @w && $w[0] =~ $repo_re;
+      my $repo = shift @w;
+      die "$where: $repo is a game twice\n" if $c{game}{lc $repo};
+      my %g = (repo => $repo, requires => [], where => $where);
+      for (@w) {
+        if(/^(tag|checksum)=([\w.+-]+)$/) { $g{$1} = $2 }
+        elsif(/^asset=([\w.+-]+\.zip)$/i) { $g{asset} = $1 }
+        elsif(/^asset=/) { die "$where: $_: a game's asset= is the release's .zip archive\n" }
+        elsif(m{^requires=([A-Za-z0-9-]+/[A-Za-z0-9._-]+)\@([\w.+-]+)$}) { push $g{requires}->@*, { repo => $1, tag => $2 } }
+        elsif(/^requires=/) { die "$where: $_: requires= is OWNER/NAME\@TAG, the program and its oldest release\n" }
+        elsif(/^license-file=(.+)$/) { $g{license_file} = game_path($1) // die "$where: $1 is not a DOS path in the package\n" }
+        else { die "$where: unknown game option $_\n" }
+      }
+      die $usage unless defined $g{asset};
+      die "$where: checksum= names the archive asset=\n" if ($g{checksum} // '') eq $g{asset};
+      $c{game}{lc $repo} = \%g;
+    } elsif($cmd eq 'game-notice') {
+      die "$where: game-notice OWNER/NAME PATH WHAT (what the notice is is required)\n" unless @w >= 3 && $w[0] =~ $repo_re;
+      my($repo, $p, @what) = @w;
+      my $path = game_path($p) // die "$where: $p is not a DOS path in the package\n";
+      die "$where: $repo has the notice $path twice\n" if grep { $_->{path} eq $path } ($c{game_notice}{lc $repo} // [])->@*;
+      push $c{game_notice}{lc $repo}->@*, { repo => $repo, path => $path, what => "@what", where => $where };
     } else {
       die "$where: unknown directive $cmd\n";
     }
@@ -403,7 +470,41 @@ sub read_config ($path) {
   for my $o (map { $c{override}{$_} } sort keys $c{override}->%*) {
     die "$o->{where}: $o->{spdx} is not a license dist16/config allows (license)\n" unless $c{license}{$o->{spdx}};
   }
+  for my $key (sort keys $c{game_notice}->%*) {
+    my $n = $c{game_notice}{$key}[0];
+    die "$n->{where}: $n->{repo} is not a game (no game line)\n" unless $c{game}{$key};
+  }
+  for my $key (sort keys $c{game}->%*) {
+    die "$path: $c{game}{$key}{repo} is both a game and a program (include)\n" if $c{include}{$key};
+  }
   return \%c;
+}
+
+# A path in a game package, as the config and the lock give it: DOS 8.3
+# names, in capitals, separated by /; or undef.
+sub game_path ($path) {
+  my @parts = split m{/}, $path, -1;
+  return undef unless @parts && !grep { !valid_dos_name($_) } @parts;
+  return $path;
+}
+
+# A file or directory name DOS can have: 8.3, in capitals, and not a
+# device's.
+sub valid_dos_name ($name) {
+  my $c = q{[A-Z0-9_$~!#%&'(){}^@`-]};
+  return 0 unless $name =~ /^(?:$c){1,8}(?:\.(?:$c){1,3})?$/;
+  return !$DEVICE{base($name)};
+}
+
+# Compare two release tags by their numbers (v0.02 < v0.10 < v1.0).
+sub tag_cmp ($x, $y) {
+  my @a = $x =~ /(\d+)/g;
+  my @b = $y =~ /(\d+)/g;
+  while(@a || @b) {
+    my $d = (shift(@a) // 0) <=> (shift(@b) // 0);
+    return $d if $d;
+  }
+  return 0;
 }
 
 # A license without its -only or -or-later: GitHub reports GPL-2.0 for the
@@ -856,7 +957,256 @@ sub dependency ($c, $repo, $tag, $name) {
     sha256 => sha256_hex($data), spdx => $spdx, license => $lpath, license_sha256 => sha256_hex($ltext) };
 }
 
-sub lock_text ($results) {
+# --- Game packages (issue #133) ----------------------------------------------
+
+# A ZIP archive's entries, read from its central directory and checked
+# against each local header: [ { path, dir, data, date, time } ], in the
+# archive's order, or why it cannot be used. Only stored and deflated,
+# unencrypted entries, of regular files and directories, are taken: a
+# symbolic link, a device or anything else is refused, as are paths that
+# are absolute, have a drive, a backslash, an empty, . or .. part, or
+# appear twice.
+sub zip_entries ($name, $data) {
+  my $len = length $data;
+  my $from = $len > 65557 ? $len - 65557 : 0;
+  my $eocd = rindex($data, "PK\x05\x06");
+  return "$name is not a zip archive (no end of central directory)" if $eocd < $from || $eocd + 22 > $len;
+  my($disk, $cd_disk, $here, $count, $cd_size, $cd_off) = unpack 'v4 V2', substr($data, $eocd + 4, 16);
+  return "$name spans several disks" if $disk || $cd_disk || $here != $count;
+  return "$name is a zip64 archive" if $count == 0xFFFF || $cd_off == 0xFFFFFFFF;
+  return "$name has a damaged central directory" if $cd_off + $cd_size > $eocd;
+  my(@e, %seen);
+  my $at = $cd_off;
+  for my $i (1 .. $count) {
+    return "$name has a damaged central directory" unless substr($data, $at, 4) eq "PK\x01\x02" && $at + 46 <= $eocd;
+    my($made, undef, $flags, $method, $time, $date, $crc, $csize, $usize, $nlen, $xlen, $clen, undef, undef, $eattr, $off)
+      = unpack 'v6 V3 v5 V2', substr($data, $at + 4, 42);
+    my $path = substr($data, $at + 46, $nlen);
+    $at += 46 + $nlen + $xlen + $clen;
+    return "$name has a damaged central directory" if $at > $eocd;
+    my $what = "$name: $path";
+    return "$what is encrypted" if $flags & 1;
+    return "$what is a zip64 entry" if $csize == 0xFFFFFFFF || $usize == 0xFFFFFFFF || $off == 0xFFFFFFFF;
+    return "$what has an unsupported compression method $method" unless $method == 0 || $method == 8;
+    return "$what has a NUL or control character in its name" if $path =~ /[\x00-\x1f\x7f]/;
+    return "$what has a backslash in its name" if $path =~ /\\/;
+    return "$what is an absolute path" if $path =~ m{^/};
+    return "$what names a drive" if $path =~ /:/;
+    my $dir = $path =~ s{/\z}{} ? 1 : 0;
+    return "$what has an empty, . or .. part" if grep { $_ eq '' || $_ eq '.' || $_ eq '..' } split m{/}, $path, -1;
+    # The file type: Unix's mode for an archive made on Unix, or DOS's
+    # attributes. Only a regular file or a directory.
+    my $host = $made >> 8;
+    if($host == 3 && (my $type = ($eattr >> 16) & 0170000)) {
+      return "$what is a symbolic link" if $type == 0120000;
+      return "$what is not a regular file or directory" unless $type == 0100000 || $type == 0040000;
+      return "$what is a directory without a trailing /, or the reverse" if ($type == 0040000) != $dir;
+    }
+    return "$what is a volume label" if $host == 0 && $eattr & 0x08;
+    return "$what is a directory with data" if $dir && $usize;
+    return "$what appears twice" if $seen{$path}++;
+    # Its local header, and its data.
+    return "$what: no local header" unless $off + 30 <= $cd_off && substr($data, $off, 4) eq "PK\x03\x04";
+    my($lnlen, $lxlen) = unpack 'v2', substr($data, $off + 26, 4);
+    return "$what: its local header names another file" unless substr($data, $off + 30, $lnlen) eq $path . ($dir ? '/' : '');
+    my $start = $off + 30 + $lnlen + $lxlen;
+    return "$what: its data runs past the central directory" if $start + $csize > $cd_off;
+    my $raw = substr($data, $start, $csize);
+    my $content;
+    if($method == 0) {
+      $content = $raw;
+    } else {
+      my($inf, $status) = Compress::Raw::Zlib::Inflate->new(-WindowBits => -Compress::Raw::Zlib::MAX_WBITS(), -ConsumeInput => 0);
+      $status = $inf->inflate($raw, $content);
+      return "$what is damaged (inflate: $status)" unless $status == Compress::Raw::Zlib::Z_STREAM_END();
+    }
+    return "$what is damaged: it is @{[ length $content ]} bytes, not $usize" unless length $content == $usize;
+    return "$what is damaged: CRC mismatch" unless Compress::Raw::Zlib::crc32($content) == $crc;
+    push @e, { path => $path, dir => $dir, data => $content, time => $time, date => $date };
+  }
+  return "$name is empty" unless @e;
+  return \@e;
+}
+
+# A game package's files, from its archive's entries: [ { path, data,
+# date, time } ] in the archive's order, or why it is not a package GR-DOS
+# can unpack. Every name is a DOS 8.3 one in capitals, none a device's;
+# no two paths are the same ignoring case, and no file is also a
+# directory; every directory holds a file; no path is longer than DOS
+# takes under \GAMES. At its root there are only launchers, one or more
+# .BAT files with DOS line ends, and directories, at least one, of the
+# game's own files.
+sub game_tree ($name, $entries) {
+  my(%folded, %is_dir, @files);
+  for my $e (@$entries) {
+    my $what = "$name: $e->{path}";
+    my @parts = split m{/}, $e->{path};
+    for my $p (@parts) {
+      return "$what: $p is not a DOS 8.3 name in capitals, or is a device's" unless valid_dos_name($p);
+    }
+    return "$what: \\$GAMES\\" . ($e->{path} =~ tr{/}{\\}r) . " is longer than DOS's $MAX_PATH characters"
+      if length("\\$GAMES\\$e->{path}") > $MAX_PATH;
+    # Each path, and each directory it is in, once, ignoring case.
+    for my $k (1 .. @parts) {
+      my $p = join '/', @parts[0 .. $k - 1];
+      my $dir = $k < @parts || $e->{dir};
+      my $f = lc $p;
+      if(exists $folded{$f}) {
+        my($other, $odir) = $folded{$f}->@*;
+        return "$what: $p and $other are the same name to DOS" if $other ne $p;
+        return "$what: $p is both a file and a directory" if $odir != $dir;
+        return "$what: $p appears twice" if $k == @parts && !$dir;
+        next;
+      }
+      $folded{$f} = [$p, $dir ? 1 : 0];
+    }
+    if($e->{dir}) {
+      $is_dir{$e->{path}} //= 0;
+    } else {
+      push @files, { path => $e->{path}, data => $e->{data}, date => $e->{date}, time => $e->{time} };
+      for my $k (1 .. $#parts) { $is_dir{join '/', @parts[0 .. $k - 1]} = 1 }
+    }
+  }
+  for my $d (sort keys %is_dir) {
+    return "$name: the directory $d holds no file" unless $is_dir{$d};
+  }
+  return "$name has no files" unless @files;
+  my @root = grep { $_->{path} !~ m{/} } @files;
+  return "$name has no launcher (a .BAT file) at its root" unless @root;
+  for my $f (@root) {
+    return "$name: $f->{path} is at the package's root, where only launchers (.BAT files) go" unless $f->{path} =~ /\.BAT$/;
+    return "$name: the launcher $f->{path} does not have DOS line ends (CR LF)" if $f->{data} =~ /(?<!\r)\n/;
+  }
+  return "$name has no directory of the game's files at its root, beside its launchers" unless grep { m{^[^/]+$} } keys %is_dir;
+  return \@files;
+}
+
+# Resolve a game package the config names: its release, archive and
+# license, and the archive's files, checked. A hash, or why it cannot be
+# shipped.
+sub resolve_game ($c, $g, $notes) {
+  my $repo = $g->{repo};
+  my $meta = api("/repos/$repo") // return 'no such repository';
+  $repo = $meta->{full_name} // $repo;
+  return 'the repository is private' if $meta->{private};
+  my $rel;
+  if(my $tag = $g->{tag}) {
+    $rel = api("/repos/$repo/releases/tags/$tag") // return "no release $tag";
+    my $latest = api("/repos/$repo/releases/latest");
+    push @$notes, "game $repo is pinned at $tag; the latest release is $latest->{tag_name}"
+      if $latest && ($latest->{tag_name} // '') ne $tag;
+  } else {
+    $rel = api("/repos/$repo/releases/latest") // return 'no release';
+  }
+  my $tag = $rel->{tag_name};
+  return 'malformed release: no tag_name' unless defined $tag && $tag =~ /^[\w.+-]+$/;
+  return "$tag is a draft" if $rel->{draft};
+  return "$tag is a prerelease" if $rel->{prerelease};
+  my $assets = $rel->{assets};
+  return "$tag: malformed release: no assets list" unless ref $assets eq 'ARRAY';
+  for my $a (@$assets) {
+    return "$tag: malformed release: an asset without a name or size"
+      unless ref $a eq 'HASH' && ($a->{name} // '') =~ /^[\w.+-]+$/ && ($a->{size} // '') =~ /^\d+$/;
+  }
+  my($asset) = grep { $_->{name} eq $g->{asset} } @$assets;
+  return "$tag has no asset $g->{asset} (assets: @{[ join(' ', map { $_->{name} } @$assets) || 'none' ]})" unless $asset;
+  my $commit = api("/repos/$repo/commits/$tag") // return "$tag: no commit";
+  return "$tag: malformed commit" unless ($commit->{sha} // '') =~ /^[0-9a-f]{40}$/;
+  my $lic = api("/repos/$repo/license?ref=$commit->{sha}") // return "$tag: no license";
+  my $spdx = $lic->{license}{spdx_id} // 'NOASSERTION';
+  my $lpath = $lic->{path} // '';
+  return "$tag: license $spdx is not one dist16/config allows (a game's must be a permissive license)" unless $c->{license}{$spdx};
+  return "$tag: malformed license path" unless safe_path($lpath);
+  my $ltext = raw($repo, $commit->{sha}, $lpath) // return "$tag: license file $lpath is missing";
+  my($data, $why) = download($repo, $tag, $asset);
+  return "$tag: $why" if $why;
+  my $sha = sha256_hex($data);
+  # The release's own checksum file, as sha256sum writes it.
+  if(defined(my $want = $g->{checksum})) {
+    my($ca) = grep { $_->{name} eq $want } @$assets;
+    return "$tag has no checksum asset $want (checksum=)" unless $ca;
+    my($text, $why) = download($repo, $tag, $ca);
+    return "$tag: $why" if $why;
+    my($sum, $file) = $text =~ /\A([0-9a-f]{64}) [ *]([\w.+-]+)\r?\n?\z/ or return "$tag: $want is not one line of sha256sum's output";
+    return "$tag: $want is the checksum of $file, not $asset->{name}" unless $file eq $asset->{name};
+    return "$tag: $asset->{name} checksum mismatch: $want says $sum, downloaded $sha" unless $sum eq $sha;
+  }
+  my $entries = zip_entries($asset->{name}, $data);
+  return "$tag: $entries" unless ref $entries;
+  my $files = game_tree($asset->{name}, $entries);
+  return "$tag: $files" unless ref $files;
+  my %by_path = map { ($_->{path} => $_) } @$files;
+  # The package's copy of the repository's license, for the launchers and
+  # the packaging: the same text, but for its line ends.
+  if(defined(my $lf = $g->{license_file})) {
+    my $f = $by_path{$lf} // return "$tag: $asset->{name} has no $lf (license-file=)";
+    return "$tag: $lf is not the repository's license, $lpath at $commit->{sha} (license-file=)"
+      unless ($f->{data} =~ s/\r//gr) eq ($ltext =~ s/\r//gr);
+  }
+  my @notices;
+  for my $n (($c->{game_notice}{lc $g->{repo}} // [])->@*) {
+    return "$tag: $asset->{name} has no $n->{path}, which game-notice ($n->{where}) names" unless $by_path{$n->{path}};
+    push @notices, { repo => $repo, path => $n->{path}, what => $n->{what} };
+  }
+  return { repo => $repo, tag => $tag, commit => $commit->{sha}, asset => $asset->{name}, size => length $data,
+    sha256 => $sha, spdx => $spdx, license => $lpath, license_sha256 => sha256_hex($ltext),
+    files => [ map { { repo => $repo, path => $_->{path}, size => length $_->{data}, sha256 => sha256_hex($_->{data}) } } @$files ],
+    notices => \@notices, requires => $g->{requires} };
+}
+
+# The names a game's launchers may not have: GR-DOS's own, and the
+# programs', ignoring the extension, so a launcher never stands in for a
+# command in C:\DOS. { base => whose }.
+sub taken_names ($programs) {
+  my %taken = reserved()->%*;
+  $taken{base($_->{name})} //= "$_->{repo}'s $_->{name}" for @$programs;
+  return \%taken;
+}
+
+# Checks between the games, and against the programs: [ why ].
+sub games_problems ($games, $programs) {
+  my @problems;
+  my %prog = map { (lc $_->{repo} => $_) } @$programs;
+  my $taken = taken_names($programs);
+  my %top;
+  for my $g (@$games) {
+    for my $r ($g->{requires}->@*) {
+      my $p = $prog{lc $r->{repo}};
+      if(!$p) {
+        push @problems, "game $g->{repo} requires $r->{repo} $r->{tag} or later, which is not a program dist16/lock ships";
+      } elsif(tag_cmp($p->{tag}, $r->{tag}) < 0) {
+        push @problems, "game $g->{repo} requires $r->{repo} $r->{tag} or later, but dist16/lock ships $p->{tag}";
+      }
+    }
+    my %mine;
+    for my $f ($g->{files}->@*) {
+      my($t) = $f->{path} =~ m{^([^/]+)};
+      next if $mine{$t}++;
+      if(my $other = $top{lc $t}) {
+        push @problems, "game $g->{repo}: $GAMES\\$t is also $other\'s";
+      }
+      $top{lc $t} = $g->{repo};
+      push @problems, "game $g->{repo}: the launcher $t has the name of $taken->{base($t)}"
+        if $f->{path} !~ m{/} && $taken->{base($t)};
+    }
+  }
+  return \@problems;
+}
+
+sub resolve_games ($c, $results, $notes) {
+  my @games;
+  for my $key (sort keys $c->{game}->%*) {
+    my $g = $c->{game}{$key};
+    my $res = resolve_game($c, $g, $notes);
+    die "game $g->{repo} ($g->{where}): $res\n" unless ref $res;
+    push @games, $res;
+  }
+  my $problems = games_problems(\@games, [ grep { $_->{kind} eq 'included' } @$results ]);
+  die join '', map { "$_\n" } @$problems if @$problems;
+  return \@games;
+}
+
+sub lock_text ($results, $games = []) {
   my @lines = (
     '# The *16 programs of the full distribution (issue #36), written by',
     '# `make dist16-resolve` from dist16/config: do not edit. Review changes in',
@@ -872,6 +1222,11 @@ sub lock_text ($results) {
     '# and right after a program whose include has license-asset= (dist16/config):',
     "# license-asset @{[ map { uc } @LICENSE_ASSET ]}",
     '# skip REPO KIND REASON',
+    '# and after the programs, each game package (dist16/config game), the files',
+    '# it unpacks under GAMES, and the notices among them (game-notice):',
+    "# game @{[ map { uc } @GAME ]}",
+    "# file @{[ map { uc } @FILE ]}",
+    '# game-notice REPO PATH WHAT',
   );
   for my $res (@$results) {
     if($res->{kind} eq 'included') {
@@ -885,10 +1240,15 @@ sub lock_text ($results) {
       push @lines, join ' ', 'skip', $res->{repo}, $res->{kind}, $res->{reason};
     }
   }
+  for my $g (@$games) {
+    push @lines, join ' ', 'game', map { $g->{$_} } @GAME;
+    push @lines, map { join " ", "file", $_->@{@FILE} } $g->{files}->@*;
+    push @lines, join ' ', 'game-notice', $_->@{qw( repo path what )} for $g->{notices}->@*;
+  }
   return join("\n", @lines) . "\n";
 }
 
-sub report ($results, $notes) {
+sub report ($results, $notes, $games = []) {
   for my $res (@$results) {
     if($res->{kind} eq 'included') {
       my $ign = $res->{ignored}->@* ? " (ignored: @{ $res->{ignored} })" : '';
@@ -907,12 +1267,19 @@ sub report ($results, $notes) {
       say sprintf '%-12s %s: %s', $res->{kind}, $res->{repo}, $res->{reason};
     }
   }
+  for my $g (@$games) {
+    my $req = join '', map { ", for $_->{repo} $_->{tag} or later" } $g->{requires}->@*;
+    say sprintf '%-12s %s %s %s, %s, %d files under %s%s%s', 'game', $g->{repo}, $g->{tag}, $g->{asset}, $g->{spdx},
+      scalar $g->{files}->@*, $GAMES, $req, join '', map { ", notice $_->{path}" } $g->{notices}->@*;
+  }
   say sprintf '%-12s %s', 'note', $_ for @$notes;
 }
 
-sub read_lock () {
+sub read_lock () { (read_lock_all())[0] }
+
+sub read_lock_all () {
   my $c = read_config($opt{config});
-  my @programs;
+  my(@programs, @games);
   my $n = 0;
   my $hex = sub ($v, $len) { $v =~ /^[0-9a-f]{$len}$/ };
   my $fields = sub ($kind, $names, @w) {
@@ -925,7 +1292,31 @@ sub read_lock () {
     $n++;
     next if $line =~ /^\s*(#|$)/;
     my($kind, @w) = split ' ', $line;
-    if($kind eq 'program') {
+    die "$opt{lock}:$n: a $kind line after the games\n" if @games && $kind !~ /^(game|file|game-notice)$/;
+    if($kind eq 'game') {
+      my $g = $fields->('game', \@GAME, @w);
+      die "$opt{lock}:$n: malformed game line\n"
+        unless $g->{repo} =~ m{^[\w.-]+/[\w.-]+$} && $g->{tag} =~ /^[\w.+-]+$/ && $hex->($g->{commit}, 40)
+          && $g->{asset} =~ /^[\w.+-]+\.zip$/i && $g->{size} =~ /^\d+$/ && $hex->($g->{sha256}, 64)
+          && $hex->($g->{license_sha256}, 64) && safe_path($g->{license});
+      die "$opt{lock}:$n: $g->{repo} is a game twice\n" if grep { lc $_->{repo} eq lc $g->{repo} } @games;
+      @$g{qw( files notices )} = ([], []);
+      push @games, $g;
+    } elsif($kind eq 'file') {
+      my $x = $fields->('file', \@FILE, @w);
+      my $g = $games[-1];
+      die "$opt{lock}:$n: a file line must follow its game's\n" unless $g && $g->{repo} eq $x->{repo};
+      die "$opt{lock}:$n: a file line out of place\n" if $g->{notices}->@*;
+      die "$opt{lock}:$n: malformed file line\n" unless game_path($x->{path}) && $x->{size} =~ /^\d+$/ && $hex->($x->{sha256}, 64);
+      push $g->{files}->@*, $x;
+    } elsif($kind eq 'game-notice') {
+      my($repo, $path, @what) = @w;
+      my $g = $games[-1];
+      die "$opt{lock}:$n: a game-notice line must follow its game's\n" unless $g && defined $repo && $g->{repo} eq $repo;
+      die "$opt{lock}:$n: malformed game-notice line\n" unless @what && game_path($path);
+      die "$opt{lock}:$n: the notice $path is not a file of $repo\n" unless grep { $_->{path} eq $path } $g->{files}->@*;
+      push $g->{notices}->@*, { repo => $repo, path => $path, what => "@what" };
+    } elsif($kind eq 'program') {
       my $p = $fields->('program', \@FIELDS, @w);
       die "$opt{lock}:$n: malformed program line\n"
         unless $p->{repo} =~ m{^[\w.-]+/[\w.-]+$} && $hex->($p->{commit}, 40) && $p->{size} =~ /^\d+$/
@@ -1020,7 +1411,33 @@ sub read_lock () {
         unless $c->{license}{$d->{spdx}} || source_licenses($c, $d->{spdx});
     }
   }
-  return \@programs;
+  # The games: the config's, each one, as it names them, and their files a
+  # package GR-DOS can unpack.
+  my %locked = map { (lc $_->{repo} => $_) } @games;
+  for my $key (sort keys $c->{game}->%*) {
+    die "$opt{lock}: $opt{config} has the game $c->{game}{$key}{repo}, but the lock does not (run make dist16-resolve)\n"
+      unless $locked{$key};
+  }
+  for my $g (@games) {
+    my $want = $c->{game}{lc $g->{repo}} // die "$opt{lock}: the game $g->{repo} is not one $opt{config} names\n";
+    die "$opt{lock}: the game $g->{repo} has the asset $g->{asset}, but $opt{config} names $want->{asset}\n"
+      unless $g->{asset} eq $want->{asset};
+    die "$opt{lock}: the game $g->{repo} is at $g->{tag}, but $opt{config} pins $want->{tag}\n"
+      if defined $want->{tag} && $g->{tag} ne $want->{tag};
+    die "$opt{lock}: the game $g->{repo} is under $g->{spdx}, which is not a license in $opt{config}\n"
+      unless $c->{license}{$g->{spdx}};
+    die "$opt{lock}: the game $g->{repo} has no files\n" unless $g->{files}->@*;
+    my $tree = game_tree($g->{asset}, [ map { { path => $_->{path}, dir => 0, data => '' } } $g->{files}->@* ]);
+    die "$opt{lock}: the game $g->{repo}: $tree\n" unless ref $tree;
+    my $notices = join "\n", map { "$_->{path} $_->{what}" } ($c->{game_notice}{lc $g->{repo}} // [])->@*;
+    die "$opt{lock}: the game $g->{repo} has other notices than $opt{config}'s game-notice lines\n"
+      unless $notices eq join "\n", map { "$_->{path} $_->{what}" } $g->{notices}->@*;
+    $g->{requires} = $want->{requires};
+    $g->{license_file} = $want->{license_file};
+  }
+  my $problems = games_problems(\@games, \@programs);
+  die join '', map { "$opt{lock}: $_\n" } @$problems if @$problems;
+  return (\@programs, \@games);
 }
 
 # A verified copy of a file the lock pins, from the cache or downloaded.
@@ -1040,7 +1457,7 @@ sub sourced ($programs) { grep { $_->{source} } @$programs }
 sub release_url ($repo, $tag, $asset) { "$opt{github}/$repo/releases/download/$tag/$asset" }
 
 sub cmd_fetch ($dest) {
-  my $programs = read_lock();
+  my($programs, $games) = read_lock_all();
   die "$dest exists and is not a dist16 directory\n" if -e $dest && !-e "$dest/.dist16";
   remove_tree($dest);
   make_path("$dest/licenses");
@@ -1092,7 +1509,52 @@ sub cmd_fetch ($dest) {
     spew("$dest/$SOURCES", (sources_text(@s) . license_text($dest, @s)) =~ s/\r?\n/\r\n/gr);
   }
   say "$_->{name}  $_->{repo} $_->{tag}" for @$programs;
+  # The game packages (issue #133): each archive, verified, unpacked into
+  # GAMES as it is, only if it gives exactly the files the lock pins; and
+  # their manifest for the CF install, stamped as in the archive.
+  my @manifest;
+  for my $g (@$games) {
+    my $dir = "$opt{cache}/$g->{repo}/$g->{tag}";
+    my $what = "game $g->{repo} $g->{tag}";
+    my $zip = cached(release_url($g->{repo}, $g->{tag}, $g->{asset}), "$dir/$g->{asset}", $g->{sha256}, "$what $g->{asset}");
+    my $lic = cached("$opt{raw}/$g->{repo}/$g->{commit}/$g->{license}", "$dir/license", $g->{license_sha256},
+      "$what $g->{license}");
+    copy($lic, "$dest/licenses/" . game_license($g)) or die "$dest/licenses: $!\n";
+    my $entries = zip_entries($g->{asset}, slurp($zip));
+    die "$what: $entries\n" unless ref $entries;
+    my $files = game_tree($g->{asset}, $entries);
+    die "$what: $files\n" unless ref $files;
+    my $got = join "\n", map { join ' ', $_->{path}, length $_->{data}, sha256_hex($_->{data}) } @$files;
+    die "$what: $g->{asset} does not unpack to the files dist16/lock pins\n"
+      unless $got eq join "\n", map { "$_->{path} $_->{size} $_->{sha256}" } $g->{files}->@*;
+    if(defined(my $lf = $g->{license_file})) {
+      my($f) = grep { $_->{path} eq $lf } @$files;
+      die "$what: $lf is not the repository's license (license-file=)\n"
+        unless $f && ($f->{data} =~ s/\r//gr) eq (slurp($lic) =~ s/\r//gr);
+    }
+    for my $f (@$files) {
+      my $path = "$dest/$GAMES/$f->{path}";
+      die "$what: $GAMES/$f->{path} is already another game's\n" if -e $path;
+      make_path(dirname($path));
+      spew($path, $f->{data});
+      push @manifest, sprintf "%s  %d  ---A  %s  %s/%s\n", sha256_hex($f->{data}), length $f->{data},
+        dos_stamp($f->{date}, $f->{time}), $GAMES, $f->{path};
+    }
+    say "$GAMES  $g->{repo} $g->{tag}: " . scalar(@$files) . ' files';
+  }
+  spew("$dest/$GAMES_MANIFEST", join '', @manifest) if @manifest;
 }
+
+# A ZIP entry's DOS date and time, as YYYY-MM-DD HH:MM:SS; 1980-01-01
+# 00:00:00 if they are not a real one.
+sub dos_stamp ($date, $time) {
+  my @d = (($date >> 9) + 1980, ($date >> 5) & 15, $date & 31, $time >> 11, ($time >> 5) & 63, ($time & 31) * 2);
+  return '1980-01-01 00:00:00' unless $d[1] >= 1 && $d[1] <= 12 && $d[2] >= 1 && $d[3] < 24 && $d[4] < 60 && $d[5] < 60;
+  return sprintf '%04d-%02d-%02d %02d:%02d:%02d', @d;
+}
+
+# Where fetch stages a game's repository license, in DEST/licenses.
+sub game_license ($g) { 'game-' . ($g->{repo} =~ tr{/}{-}r) . '.txt' }
 
 # Each program's license, and under a source license its further notices
 # and its libraries' licenses, from a fetch's DEST.
@@ -1165,7 +1627,83 @@ END
 }
 
 sub cmd_notices ($dest) {
-  print license_text($dest, read_lock()->@*);
+  my($programs, $games) = read_lock_all();
+  print license_text($dest, @$programs), game_notices($dest, @$games);
+}
+
+sub dos_path ($path) { "$GAMES\\" . ($path =~ tr{/}{\\}r) }
+
+# Each game's notices, as fetch staged them in DEST/GAMES, and its
+# repository's license unless one of them is it (license-file=).
+sub game_notices ($dest, @games) {
+  my $out = '';
+  my $text = sub ($head, $path) {
+    my $t = slurp($path) =~ s/\r//gr;
+    $t =~ s/\n*\z/\n/;
+    $out .= "\n\n$head\n" . ('-' x length $head) . "\n\n$t";
+  };
+  for my $g (@games) {
+    $text->("$GAMES: $g->{repo} $g->{tag} (commit $g->{commit}), $g->{spdx}", "$dest/licenses/" . game_license($g))
+      unless defined $g->{license_file};
+    $text->(dos_path($_->{path}) . ": $_->{what}", "$dest/$GAMES/$_->{path}") for $g->{notices}->@*;
+  }
+  return $out;
+}
+
+# README.txt's section on the games, or nothing without one.
+sub games_text ($programs, @games) {
+  return '' unless @games;
+  my %prog = map { (lc $_->{repo} => $_) } @$programs;
+  my $out = <<"END";
+Games
+-----
+
+$GAMES holds games, each the release of the GitHub project named below,
+unpacked unchanged. A game package is one or more launchers, .BAT files,
+beside a directory of the game's own files; games that need an
+interpreter, such as Z16.EXE for Infocom's stories, use the one in BIN. A
+CF card or hard disk installed with GR-DOS's deploy-cf has them in
+C:\\$GAMES. To install them yourself, copy the whole $GAMES directory, as
+it is, to the disk (C:\\$GAMES, or anywhere), and put BIN's programs in a
+directory on the PATH, such as C:\\DOS. To play, go to the games
+directory and type a launcher's name:
+
+  CD \\$GAMES
+  ZORK1
+
+The launchers use relative paths and return to the games directory when
+the game ends, so the whole directory can be moved, but a launcher and
+its game's directory must stay together. $GAMES is not on the PATH, and
+need not be.
+
+Saves go in the directory the GRSAVE environment variable names, in a
+directory named after the game's own: with SET GRSAVE=D:\\SAVES, Zork's
+saves go in D:\\SAVES\\ZORK123, created when the game first saves. deploy-cf
+sets GRSAVE=D:\\SAVES in C:\\AUTOEXEC.BAT, since C: is replaced by every
+update and D: is kept. Elsewhere, put SET GRSAVE= and a directory on a
+disk you keep in AUTOEXEC.BAT; without it, saves go in the current
+directory, the game's own.
+
+Game names are their owners' trademarks; the games' licenses grant no
+rights to them. Each game's license and notices are at the end of this
+file, and in its directory.
+END
+  for my $g (@games) {
+    $out .= "\n$g->{repo} $g->{tag}, $g->{spdx}\n";
+    $out .= "  commit    $g->{commit}\n";
+    $out .= "  archive   https://github.com/$g->{repo}/releases/download/$g->{tag}/$g->{asset}\n";
+    $out .= "            SHA-256 $g->{sha256}, $g->{size} bytes\n";
+    for my $r ($g->{requires}->@*) {
+      my $p = $prog{lc $r->{repo}};
+      $out .= "  needs     " . ($p ? "BIN\\$p->{name}, " : '') . "$r->{repo} $r->{tag} or later" . ($p ? " (BIN has $p->{tag})" : '') . "\n";
+    }
+    my %what = map { ($_->{path} => $_->{what}) } $g->{notices}->@*;
+    for my $f ($g->{files}->@*) {
+      my $what = $what{$f->{path}} // ($f->{path} =~ m{^[^/]+\.BAT$} ? 'launcher' : '');
+      $out .= sprintf("  %-26s %s", dos_path($f->{path}), $what) =~ s/ +\z//r . "\n";
+    }
+  }
+  return "$out\n";
 }
 
 # Check a packaged distribution, DIR: the release ZIP's tree (README.txt,
@@ -1174,7 +1712,7 @@ sub cmd_notices ($dest) {
 # must be there with its source, and its licenses in full, and nothing else
 # may be in SOURCE.
 sub cmd_check_dist ($dir, $dest) {
-  my $programs = read_lock();
+  my($programs, $games) = read_lock_all();
   my @s = sourced($programs);
   my $cf = !-d "$dir/BIN";
   my $bin = $cf ? $dir : "$dir/BIN";
@@ -1225,7 +1763,45 @@ sub cmd_check_dist ($dir, $dest) {
       }
     }
   }
+  # The games (issue #133): exactly the files the lock pins, in GAMES;
+  # the CF install's manifest of them; and the ZIP's README with each one
+  # and its notices.
+  my $gdir = "$dir/$GAMES";
+  if(!@$games) {
+    push @problems, "$gdir: dist16/lock has no game, but it exists" if -e $gdir;
+    push @problems, "$dir/$GAMES_MANIFEST: dist16/lock has no game, but it exists" if -e "$dir/$GAMES_MANIFEST";
+  } else {
+    my %want;
+    for my $g (@$games) {
+      for my $f ($g->{files}->@*) {
+        $want{"$GAMES/$f->{path}"} = 1;
+        push @problems, "$dir/$GAMES/$f->{path} is not the file of $g->{repo} $g->{tag} dist16/lock pins"
+          unless $sha->("$dir/$GAMES/$f->{path}") eq $f->{sha256};
+      }
+    }
+    for my $f (sort map { s{^\Q$dir\E/}{}r } files_under($gdir)) {
+      push @problems, "$dir/$f is not a game file dist16/lock pins" unless $want{$f};
+    }
+    if($cf) {
+      push @problems, "$dir/$GAMES_MANIFEST is not the games' manifest fetch wrote"
+        unless -f "$dir/$GAMES_MANIFEST" && $sha->("$dir/$GAMES_MANIFEST") eq $sha->("$dest/$GAMES_MANIFEST");
+    } else {
+      my $readme = $norm->(slurp("$dir/README.txt"));
+      for my $g (@$games) {
+        push @problems, "README.txt does not name the game $g->{repo} $g->{tag}"
+          unless $readme =~ /^\Q$g->{repo} $g->{tag}, $g->{spdx}\E$/m;
+        for my $x ($g->{notices}->@*) {
+          my $t = $norm->(slurp("$dest/$GAMES/$x->{path}")) =~ s/\n*\z//r;
+          push @problems, "README.txt does not have the notice " . dos_path($x->{path}) . " of $g->{repo} in full"
+            unless index($readme, $t) >= 0;
+        }
+      }
+    }
+  }
   die join('', map { "$_\n" } @problems) if @problems;
+  if(@$games) {
+    say "$dir: $GAMES with " . join(', ', map { "$_->{repo} $_->{tag} (" . scalar($_->{files}->@*) . ' files)' } @$games);
+  }
   if(my @l = grep { $_->{license_asset} } @$programs) {
     say "$dir: " . join(', ', map { "$_->{license_asset}{name}, the license of $_->{name}" } @l);
   }
@@ -1244,13 +1820,14 @@ sub files_under ($dir) {
 
 sub main (@args) {
   GetOptionsFromArray(\@args, \%opt, 'config=s', 'lock=s', 'cache=s', 'api=s', 'github=s', 'raw=s', 'reserved=s')
-    or die "usage: scripts/dist16 [OPTIONS] resolve|check|fetch DEST|list|notices DEST|bin-list|sources|check-dist DIR DEST\n";
+    or die "usage: scripts/dist16 [OPTIONS] resolve|check|fetch DEST|list|notices DEST|bin-list|sources|games|games-list|check-dist DIR DEST\n";
   my $cmd = shift(@args) // '';
   if($cmd eq 'resolve' || $cmd eq 'check') {
     my $c = read_config($opt{config});
     my($results, $notes) = resolve_all($c);
-    report($results, $notes);
-    my $text = lock_text($results);
+    my $games = resolve_games($c, $results, $notes);
+    report($results, $notes, $games);
+    my $text = lock_text($results, $games);
     if($cmd eq 'resolve') {
       spew($opt{lock}, $text);
       say "wrote $opt{lock}";
@@ -1285,6 +1862,16 @@ sub main (@args) {
     print sources_text(sourced(read_lock()));
     return 0;
   }
+  if($cmd eq 'games') {
+    my($programs, $games) = read_lock_all();
+    print games_text($programs, @$games);
+    return 0;
+  }
+  if($cmd eq 'games-list') {
+    my(undef, $games) = read_lock_all();
+    say "$GAMES/$_->{path}" for map { $_->{files}->@* } @$games;
+    return 0;
+  }
   if($cmd eq 'check-dist' && @args == 2) {
     cmd_check_dist(@args);
     return 0;
@@ -1305,7 +1892,7 @@ sub main (@args) {
       if sourced($programs);
     return 0;
   }
-  die "usage: scripts/dist16 [OPTIONS] resolve|check|fetch DEST|list|notices DEST|bin-list|sources|check-dist DIR DEST\n";
+  die "usage: scripts/dist16 [OPTIONS] resolve|check|fetch DEST|list|notices DEST|bin-list|sources|games|games-list|check-dist DIR DEST\n";
 }
 
 my $rc = eval { main(@ARGV) };
