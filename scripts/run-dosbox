@@ -4,7 +4,11 @@ use 5.042;
 use warnings;
 use Cwd qw( realpath );
 use File::Copy qw( copy );
+use Digest::SHA qw( sha256_hex );
+use File::Basename qw( dirname );
 use File::Path qw( make_path remove_tree );
+use lib dirname(realpath(__FILE__)) . '/lib';
+use GRDOS::Games qw( read_games_manifest );
 
 # ABSTRACT: Run DOSBox-X with GR-DOS's full distribution in C:\DOS
 
@@ -164,12 +168,15 @@ if($intercepts) {
 for my $f (@files) {
   copy("$cf/$f", "$work/C/DOS/$f") or die "$cf/$f: $!\n";
 }
-# The games, in C:\GAMES as on a CF install (issue #133, docs/games.md).
+# The games, in C:\GAMES as on a CF install (issue #133, docs/games.md):
+# games.txt read and checked as deploy-cf does (GRDOS::Games), so no path
+# leaves C/GAMES, and each file checked against its SHA-256.
 if(-f "$cf/games.txt") {
-  for my $f (map { (split ' ')[-1] } split /\n/, slurp("$cf/games.txt")) {
-    $f =~ m{^GAMES/(?:[A-Z0-9_\$~!#%&'(){}^\@`.-]+/)*[A-Z0-9_\$~!#%&'(){}^\@`.-]+\z} or die "$cf/games.txt: bad path $f\n";
-    make_path("$work/C/" . ($f =~ s{/[^/]+\z}{}r));
-    copy("$cf/$f", "$work/C/$f") or die "$cf/$f: $!\n";
+  for my $g (read_games_manifest("$cf/games.txt")->@*) {
+    my $data = slurp("$cf/$g->{path}");
+    die "$cf/$g->{path}: does not match games.txt\n" unless length $data == $g->{size} && sha256_hex($data) eq $g->{sha256};
+    make_path("$work/C/" . ($g->{path} =~ s{/[^/]+\z}{}r));
+    spew("$work/C/$g->{path}", $data);
   }
 }
 spew("$work/dosbox-x.conf", config(

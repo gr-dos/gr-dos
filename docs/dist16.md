@@ -650,7 +650,12 @@ downloads and raw files. It needs no network. It covers:
   `check-dist` in the ZIP and CF layouts. Each of these is refused, and
   `resolve` keeps the lock: a path with `..`, an absolute one, a
   backslash, a drive, a symbolic link, a device file, a volume label, an
-  encrypted, unsupported or damaged entry, a name twice, lower case, two
+  encrypted, unsupported or damaged entry, a data descriptor, a local
+  header that disagrees with the central directory (flags, method, CRC
+  or sizes), a central directory not the length its end record gives,
+  data after that record, a file or package larger than
+  `--game-max-file` or `--game-max-total` as declared, a deflate stream
+  that inflates past its declared size, a name twice, lower case, two
   names one to DOS, a long name, a device's name, a file that is also a
   directory, an empty directory, a path over 64 characters, a file at the
   root that is not a launcher, no launcher, no directory, a launcher with
@@ -666,7 +671,10 @@ downloads and raw files. It needs no network. It covers:
   lines out of place, a path that is not 8.3, a notice that is not a file
   of the package, an unmet `requires=` and no launcher; `fetch` refuses an
   archive that does not unpack to the lock's files, and a corrupt cache;
-  and each config error.
+  and each config error, a game without `license-file=` or with one that
+  is not among its `game-notice` lines among them. `test-deploy-cf`'s
+  `failures` run checks that deploy-cf and run-dosbox refuse a malformed
+  `games.txt`.
 - **Determinism and reproducibility:** resolve gives the same lock twice;
   `check` reports a new release as drift without changing the lock;
   `fetch` reproduces the files offline from the cache, refuses a corrupt

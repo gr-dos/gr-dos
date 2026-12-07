@@ -361,7 +361,7 @@ test-mem-human: $(BUILD)/tree.stamp tests/mem-human/run
 	tests/mem-human/run $(SRC)/CMD/MEM/MEM.C $(TESTS)/mem-human
 
 # scripts/dist16 against a fake GitHub (tests/dist16): offline, no QEMU.
-test-dist16: scripts/dist16 tests/dist16/run
+test-dist16: scripts/dist16 scripts/lib/GRDOS/Games.pm tests/dist16/run
 	tests/dist16/run $(TESTS)/dist16
 
 $(TEST_FORMATS): test-%: $(TESTS)/smoke-%k.img
@@ -590,7 +590,7 @@ TEST_DEPLOY_CF  := $(addprefix test-deploy-cf-,$(DEPLOY_CF_TESTS))
 test-deploy-cf: $(TEST_DEPLOY_CF)
 
 $(TEST_DEPLOY_CF): test-deploy-cf-%: $(CF)/manifest.txt scripts/deploy-cf scripts/deploy-cf-test \
-	scripts/hd-boot-test scripts/partition-table dist16/lock
+	scripts/hd-boot-test scripts/partition-table scripts/lib/GRDOS/Games.pm scripts/run-dosbox dist16/lock
 	scripts/deploy-cf-test $* $(TESTS)/deploy-cf-$*
 
 # CONFIG.SYS's INCLUDEFILE= (scripts/config-include-test, issue #49): a
@@ -1275,7 +1275,7 @@ $(TESTS)/star16.img: $(CORE) $(SRC)/CMD/COMP/COMP.COM $(TICO) $(TESTS)/autoexec-
 
 # The *16 programs; a verified copy in build/tools/dist16 is not downloaded
 # again.
-$(BUILD)/dist16.stamp: dist16/lock scripts/dist16
+$(BUILD)/dist16.stamp: dist16/lock scripts/dist16 scripts/lib/GRDOS/Games.pm
 	scripts/dist16 --reserved "$(RESERVED)" fetch $(DIST16)
 	touch $@
 
@@ -1294,7 +1294,7 @@ dist16-resolve dist16-check: dist16-%:
 # make clean.
 DOSBOX      ?= dosbox-x
 DOSBOX_ARGS ?=
-run-dosbox: $(CF)/manifest.txt scripts/run-dosbox
+run-dosbox: $(CF)/manifest.txt scripts/run-dosbox scripts/lib/GRDOS/Games.pm
 	scripts/run-dosbox --dosbox "$(DOSBOX)" $(CF) $(BUILD)/dosbox $(DOSBOX_ARGS)
 
 # GR-DOS itself booted in DOSBox-X (scripts/run-dosbox-image): a fresh

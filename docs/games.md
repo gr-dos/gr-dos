@@ -54,7 +54,10 @@ the same for a native game and for one that needs an interpreter:
 - **No interpreter inside.** A game that needs one names it; the
   distribution ships it in `C:\DOS`, on the `PATH`. zork123 needs z16
   v0.02 or later, the first with `GRSAVE` (below).
-- **Licenses and provenance in its directory.** zork123 keeps
+- **Licenses and provenance in its directory.** A package must carry its
+  repository's license (`license-file=`, below), so a CF install has it
+  beside the game, not only the release ZIP's README; and any other
+  notice its files need, such as the story files' own. zork123 keeps
   `LICENSE.TXT`, Microsoft's MIT license of the story files, apart from
   `ZORK123.LIC`, its own MIT license of the launchers and packaging, and
   `PROVENAN.TXT`, where each story file comes from. The MIT license grants
@@ -141,7 +144,7 @@ game-notice gr-dos/zork123 ZORK123/PROVENAN.TXT where each story file comes from
 | `asset=FILE.zip` | the release's archive (required) |
 | `checksum=FILE` | the release's `sha256sum` file of the archive, which must agree |
 | `requires=OWNER/NAME@TAG` | a program the launchers run, which the lock must ship at that release or later (any number) |
-| `license-file=PATH` | the package's copy of its repository's license, which must be the same text, but for its line ends |
+| `license-file=PATH` | the package's copy of its repository's license, which must be the same text, but for its line ends (required, and one of its `game-notice` lines) |
 | `game-notice REPO PATH WHAT` | a license or notice in the package, which the release ZIP's README carries in full with WHAT it is (any number) |
 
 `make dist16-resolve` reads the release, checks the repository's license
@@ -160,11 +163,21 @@ with one `file` line for each file the archive unpacks, in its order. A
 game that cannot be shipped stops `resolve`, which then leaves the lock as
 it was: it is named in the config, so it is never left out silently.
 
-The archive is refused if anything in it is not a plain, safe file or
-directory: an absolute path, a drive, a backslash, a `..` or `.` part, a
-symbolic link or other special file, a volume label, an encrypted entry,
-another compression method than stored or deflate, a damaged entry (CRC),
-a name twice, or two names DOS would take for one; and if it does not keep
+The archive is read from its central directory, by dist16 itself, never
+by unpacking it on disk. It is refused if anything in it is not a plain,
+safe file or directory: an absolute path, a drive, a backslash, a `..` or
+`.` part, a symbolic link or other special file, a volume label, an
+encrypted entry, another compression method than stored or deflate, a
+damaged entry (CRC, sizes, or a deflate stream cut short or with data
+after it), a name twice, or two names DOS would take for one; if it is
+not a plain ZIP: a local header that does not say what the central
+directory does (flags, method, CRC, sizes), an entry with a data
+descriptor, a central directory not exactly the length its end record
+gives, or data after that record; if it is too big: no file may unpack
+to more than 16 MiB, nor the archive to more than 32 MiB in all
+(`--game-max-file`, `--game-max-total`), checked against the sizes it
+declares before anything is inflated, and while inflating, which stops
+at an entry's declared size; and if it does not keep
 the contract above: a name that is not 8.3 in capitals or is a device's, a
 file that is also a directory, an empty directory, a path too long, a file
 at the root that is not a `.BAT`, no launcher, a launcher without DOS line

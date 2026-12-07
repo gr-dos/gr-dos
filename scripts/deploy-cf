@@ -14,6 +14,8 @@ use IO::Handle;
 use List::Util qw( sum0 );
 use POSIX qw( ceil strftime );
 use Time::Local qw( timegm );
+use lib dirname(realpath(__FILE__)) . '/lib';
+use GRDOS::Games qw( read_games_manifest );
 
 # ABSTRACT: Install GR-DOS on a CF card or hard disk image: provision once, then update only C:
 
@@ -180,43 +182,36 @@ sub load_dist ($dir) {
 
 # The game packages (issue #133, docs/games.md), if the distribution has
 # them: games.txt, a manifest like manifest.txt's of the files under GAMES,
-# by their paths (GAMES/ZORK1.BAT, GAMES/ZORK123/ZORK1.Z3), each checked.
+# by their paths (GAMES/ZORK1.BAT, GAMES/ZORK123/ZORK1.Z3), each checked, its paths as GRDOS::Games
+# (scripts/lib) takes them.
 # They are C:\GAMES's tree: [ entries ], with a directory's in children,
 # in the manifest's order; or undef with no games.txt.
 sub load_games ($dir) {
   return undef unless -e "$dir/games.txt";
-  my $name_re = qr/[A-Z0-9_\$~!#%&'(){}^\@`\-]{1,8}(?:\.[A-Z0-9_\$~!#%&'(){}^\@`\-]{1,3})?/;
-  my %device = map { $_ => 1 } qw( CON PRN AUX NUL CLOCK$ COM1 COM2 COM3 COM4 LPT1 LPT2 LPT3 );
-  my(@top, %dirs, %seen);
-  for my $line (split /\n/, slurp("$dir/games.txt")) {
-    my($sha, $size, $attrs, $y, $mo, $da, $h, $mi, $s, $path) = $line =~
-      /^([0-9a-f]{64})\s+(\d+)\s+([-RHSA]{4})\s+(\d{4})-(\d\d)-(\d\d) (\d\d):(\d\d):(\d\d)\s+(\S+)\z/
-      or fail "$dir/games.txt: bad line: $line";
-    my @parts = split m{/}, $path, -1;
-    @parts >= 2 && $parts[0] eq 'GAMES' && !grep { !/^$name_re\z/ || $device{s/\..*//r} } @parts
-      or fail "$dir/games.txt: bad path $path";
-    length("\\$path") <= 64 or fail "$dir/games.txt: $path is longer than DOS's 64 characters";
-    !$seen{lc $path}++ && !$dirs{lc $path} or fail "$dir/games.txt: $path is listed twice, or is also a directory";
+  my $lines = eval { read_games_manifest("$dir/games.txt") } // fail($@ =~ s/\n\z//r);
+  my(@top, %dirs);
+  for my $g (@$lines) {
+    my $path = $g->{path};
     my $data = slurp("$dir/$path");
-    length $data == $size && sha256_hex($data) eq $sha or fail "$dir/$path: does not match games.txt";
+    length $data == $g->{size} && sha256_hex($data) eq $g->{sha256} or fail "$dir/$path: does not match games.txt";
     my $attr = 0;
-    $attr |= $attr_bit{$_} for grep { $_ ne '-' } split //, $attrs;
+    $attr |= $attr_bit{$_} for grep { $_ ne '-' } split //, $g->{attrs};
+    my($y, $mo, $da, $h, $mi, $s) = $g->{stamp}->@*;
     my $mtime = timegm($s, $mi, $h, $da, $mo - 1, $y);
     # Its directories, made as they are first named, stamped as it is.
+    my @parts = split m{/}, $path;
     my $list = \@top;
     for my $k (1 .. $#parts - 1) {
       my $p = lc join '/', @parts[1 .. $k];
-      fail "$dir/games.txt: GAMES/$p is both a file and a directory" if $seen{"games/$p"};
-      if(!$dirs{"games/$p"}) {
+      if(!$dirs{$p}) {
         my $d = { name => $parts[$k], attr => 0x10, mtime => $mtime, utc => 1, children => [] };
         push @$list, $d;
-        $dirs{"games/$p"} = $d;
+        $dirs{$p} = $d;
       }
-      $list = $dirs{"games/$p"}{children};
+      $list = $dirs{$p}{children};
     }
     push @$list, { name => $parts[-1], data => $data, attr => $attr, mtime => $mtime, utc => 1 };
   }
-  fail "$dir/games.txt lists no files" unless @top;
   return \@top;
 }
 

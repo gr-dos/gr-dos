@@ -74,7 +74,11 @@ C<failures> runs the refusals and recoveries on a 512 MB disk: no layout,
 a changed partition table, a missing marker and C<--recover>, an
 interrupted update and C<--recover>, a resized image, a wrong
 confirmation, too small a disk or C:, an unsupported geometry, a disk
-beyond the BIOS's reach, the system disk, and a dry run.
+beyond the BIOS's reach, the system disk, a dry run, and a malformed
+F<games.txt> (a C<..>, C<.> or empty part, a path not under F<GAMES>, a
+name that is not 8.3 in capitals or is a device's, a path too long or
+twice, a file that is also a directory), refused by deploy-cf and
+F<scripts/run-dosbox> alike.
 
 =cut
 
@@ -594,7 +598,38 @@ sub test_failures ($out) {
     refuses("version $v->[0], for C:'s label", $v->[1], @update[0, 1], '--dist', $alt, @update[2 .. $#update]);
   }
   ok(Digest::SHA->new(256)->addfile($img)->hexdigest eq $before_v, '... and writes nothing');
-  system('rm', '-rf', $alt);
+  unlink "$alt/VERSION";
+  copy("$dist/VERSION", "$alt/VERSION") if -e "$dist/VERSION";
+
+  # A malformed games.txt (issue #133): every path must be GAMES and DOS
+  # 8.3 names, as GRDOS::Games takes them, so none can leave C:\GAMES,
+  # or WORKDIR/C/GAMES for run-dosbox. Refused before anything is written.
+  my $line = sub ($path) { sprintf "%s  1  ---A  2026-01-01 00:00:00  %s\n", '0' x 64, $path };
+  my @bad = (
+    [ 'a .. part', 'GAMES/../../ESCAPE.TXT', qr/"\.\." is not a DOS 8\.3 name/ ],
+    [ 'a . part', 'GAMES/./X.BAT', qr/"\." is not a DOS 8\.3 name/ ],
+    [ 'a path not under GAMES', 'DOS/X.BAT', qr/is not under GAMES/ ],
+    [ 'an absolute path', '/GAMES/X.BAT', qr/is not under GAMES/ ],
+    [ 'an empty part', 'GAMES//X.BAT', qr/"" is not a DOS 8\.3 name/ ],
+    [ 'a lower case name', 'GAMES/zork1.bat', qr/is not a DOS 8\.3 name in capitals/ ],
+    [ 'a long name', 'GAMES/LONGNAMES.BAT', qr/is not a DOS 8\.3 name/ ],
+    [ 'a device\'s name', 'GAMES/ZORK123/AUX.TXT', qr/or is a device's/ ],
+    [ 'a path too long', 'GAMES/' . join('/', ('DIRNAME8') x 7) . '/X.Z3', qr/longer than DOS's 64 characters/ ],
+    [ 'a malformed line', "GAMES/X.BAT extra", qr/malformed line/ ],
+  );
+  my $before_g = Digest::SHA->new(256)->addfile($img)->hexdigest;
+  for my $b (@bad) {
+    spew("$alt/games.txt", $line->($b->[1]));
+    refuses("a games.txt with $b->[0]", $b->[2], @update[0, 1], '--dist', $alt, @update[2 .. $#update]);
+    refuses("a games.txt with $b->[0] in run-dosbox", $b->[2], "$root/scripts/run-dosbox", '--dosbox', '/bin/true', $alt, "$out/dosbox");
+  }
+  spew("$alt/games.txt", $line->('GAMES/X.BAT') . $line->('GAMES/x.bat' =~ tr/a-z/A-Z/r));
+  refuses('a games.txt with a path twice', qr/listed twice/, @update[0, 1], '--dist', $alt, @update[2 .. $#update]);
+  spew("$alt/games.txt", $line->('GAMES/ZORK123') . $line->('GAMES/ZORK123/ZORK1.Z3'));
+  refuses('a games.txt with a file that is also a directory', qr/which is a file/, @update[0, 1], '--dist', $alt, @update[2 .. $#update]);
+  ok(Digest::SHA->new(256)->addfile($img)->hexdigest eq $before_g, '... and writes nothing');
+  ok(!-e "$out/ESCAPE.TXT" && !-e "$out/dosbox/ESCAPE.TXT" && !-e "$out/dosbox/C/ESCAPE.TXT", '... nor anything outside C/GAMES');
+  system('rm', '-rf', $alt, "$out/dosbox");
 
   # Same disk, another size.
   must('cp', '--sparse=always', $img, "$out/grown.img");

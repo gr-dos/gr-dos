@@ -95,10 +95,10 @@ sub tgz (%files) {
 
 sub zip (%files) {
   my @names = sort keys %files;
-  my $z = IO::Compress::Zip->new(\my $out, Name => shift(@names), Minimal => 1) or die;
+  my $z = IO::Compress::Zip->new(\my $out, Name => shift(@names), Minimal => 1, Stream => 0) or die;
   $z->print($files{ (sort keys %files)[0] });
   for my $n (@names) {
-    $z->newStream(Name => $n, Minimal => 1);
+    $z->newStream(Name => $n, Minimal => 1, Stream => 0);
     $z->print($files{$n});
   }
   $z->close;
@@ -109,22 +109,39 @@ sub zip (%files) {
 # must not be (issue #133): each entry [ NAME, DATA, %opt ], with mode =>
 # its Unix mode (host => 3, the default) or dosattr => its DOS attributes
 # (host => 0), flags => the general purpose flags, method => the
-# compression method it claims, crc => a CRC-32 in place of the right one.
+# compression method it claims, crc => a CRC-32 in place of the right one,
+# deflate => 1 to deflate it (method 8), usize => the uncompressed size it
+# claims; and lflags, lmethod, lcrc, lcsize and lusize, what its local
+# header says, where it differs from the central directory. A first
+# argument { cd_size => n, cd_pad => DATA, trailing => DATA } gives the
+# central directory's length in the end record, bytes after its entries,
+# and data after that record.
 sub rawzip (@entries) {
+  my %z = ref $entries[0] eq 'HASH' ? shift(@entries)->%* : ();
   my($local, $central) = ('', '');
   my($time, $date) = (0x6000, (46 << 9) | (12 << 5) | 7);
   for my $e (@entries) {
     my($name, $data, %o) = @$e;
     my $crc = $o{crc} // Compress::Raw::Zlib::crc32($data);
-    my($method, $flags, $host) = ($o{method} // 0, $o{flags} // 0, $o{host} // 3);
+    my $usize = $o{usize} // length $data;
+    if($o{deflate}) {
+      my $d = Compress::Raw::Zlib::Deflate->new(-WindowBits => -Compress::Raw::Zlib::MAX_WBITS(), -AppendOutput => 1);
+      my $out = '';
+      $d->deflate($data, $out);
+      $d->flush($out);
+      $data = $out;
+    }
+    my($method, $flags, $host) = ($o{method} // ($o{deflate} ? 8 : 0), $o{flags} // 0, $o{host} // 3);
     my $eattr = $host == 3 ? ($o{mode} // ($name =~ m{/$} ? 040755 : 0100644)) << 16 : $o{dosattr} // 0;
     my $off = length $local;
-    $local .= pack('V v5 V3 v2', 0x04034b50, 20, $flags, $method, $time, $date, $crc, length $data, length $data, length $name, 0)
-      . $name . $data;
+    $local .= pack('V v5 V3 v2', 0x04034b50, 20, $o{lflags} // $flags, $o{lmethod} // $method, $time, $date, $o{lcrc} // $crc,
+      $o{lcsize} // length $data, $o{lusize} // $usize, length $name, 0) . $name . $data;
     $central .= pack('V v6 V3 v5 V2', 0x02014b50, ($host << 8) | 20, 20, $flags, $method, $time, $date, $crc, length $data,
-      length $data, length $name, 0, 0, 0, 0, $eattr, $off) . $name;
+      $usize, length $name, 0, 0, 0, 0, $eattr, $off) . $name;
   }
-  return $local . $central . pack('V v4 V2 v', 0x06054b50, 0, 0, scalar @entries, scalar @entries, length $central, length $local, 0);
+  $central .= $z{cd_pad} // '';
+  return $local . $central . pack('V v4 V2 v', 0x06054b50, 0, 0, scalar @entries, scalar @entries,
+    $z{cd_size} // length $central, length $local, 0) . ($z{trailing} // '');
 }
 
 # The fake GitHub, in $dir: owners' repositories and their releases.
@@ -1188,7 +1205,7 @@ sub prog ($name, %r) {
     my @games = ($f{game} // $game->('zork123', $zip, ($f{release} // {})->%*), ($f{more} // [])->@*);
     my $d = github(config => $f{config} // $config, owners => { 'gr-dos' => [ prog('md5sum16'), $f{z16} // $z16, @games ] });
     spew("$d/lock", "old\n");
-    my($rc, $o) = dist16($d, 'resolve');
+    my($rc, $o) = dist16($d, ($f{args} // [])->@*, 'resolve');
     ok($rc == 2 && $o =~ $re && slurp("$d/lock") eq "old\n", "games: resolve refuses $what, and keeps the lock") or diag($o);
   };
   my $raw = sub (@e) { rawzip(map { ref $_ ? $_ : [ $_, $pkg{$_} // '' ] } @e) };
@@ -1202,6 +1219,33 @@ sub prog ($name, %r) {
   $refused->('a volume label', qr{LABEL is a volume label}, zip => $raw->(@good, [ 'LABEL', '', host => 0, dosattr => 0x08 ]));
   $refused->('an encrypted entry', qr{is encrypted}, zip => $raw->(@good, [ 'ZORK123/SECRET.Z3', 'x', flags => 1 ]));
   $refused->('an unsupported compression method', qr{unsupported compression method 12}, zip => $raw->(@good, [ 'ZORK123/BZ.Z3', 'x', method => 12 ]));
+  # Local headers that disagree with the central directory (review F2).
+  my $one = [ 'ZORK123/ONE.Z3', "story\x00" x 64 ];
+  $refused->('a data descriptor', qr{ZORK123/ONE\.Z3 has a data descriptor}, zip => $raw->(@good, [ @$one, flags => 8 ]));
+  $refused->('local flags not the central directory\'s', qr{ONE\.Z3: its local header has other flags}, zip => $raw->(@good, [ @$one, lflags => 2 ]));
+  $refused->('a local method not the central directory\'s', qr{ONE\.Z3: its local header has another compression method},
+    zip => $raw->(@good, [ @$one, deflate => 1, lmethod => 0 ]));
+  $refused->('a local CRC not the central directory\'s', qr{ONE\.Z3: its local header has another CRC}, zip => $raw->(@good, [ @$one, lcrc => 7 ]));
+  $refused->('a local compressed size not the central directory\'s', qr{ONE\.Z3: its local header has other sizes},
+    zip => $raw->(@good, [ @$one, deflate => 1, lcsize => 3 ]));
+  $refused->('a local size not the central directory\'s', qr{ONE\.Z3: its local header has other sizes}, zip => $raw->(@good, [ @$one, lusize => 1 ]));
+  $refused->('a stored entry whose sizes differ', qr{ONE\.Z3 is stored, but its sizes differ}, zip => $raw->(@good, [ @$one, usize => 5 ]));
+  $refused->('a central directory shorter than the end record says', qr{not right before its end record},
+    zip => $raw->({ cd_size => 46 }, @good));
+  $refused->('a central directory with more than its entries', qr{longer than its entries},
+    zip => $raw->({ cd_pad => 'PK' . ("\0" x 44) }, @good));
+  $refused->('data after the end record', qr{has data after its end record}, zip => $raw->({ trailing => 'junk' }, @good));
+  # What a package may unpack to (review F3): checked as declared, and
+  # while inflating, so a stream cannot inflate past its declared size.
+  $refused->('a file declared larger than a game\'s may be', qr{ONE\.Z3 is 20000000 bytes, more than a game's file may be \(16777216},
+    zip => $raw->(@good, [ @$one, deflate => 1, usize => 20_000_000 ]));
+  $refused->('files declared larger in all than a game may be', qr{unpacks to \d+ bytes, more than a game may \(33554432, --game-max-total\)},
+    zip => $raw->(@good, map { [ "ZORK123/BIG$_.Z3", 'x', deflate => 1, usize => 15_000_000 ] } 1 .. 3));
+  $refused->('a stream that inflates past its declared size', qr{ZORK123/BOMB\.Z3 is damaged \(it inflates to more than its 1000 bytes\)},
+    zip => $raw->(@good, [ 'ZORK123/BOMB.Z3', "\x00" x 4_000_000, deflate => 1, usize => 1000 ]));
+  $refused->('a file over --game-max-file', qr{: \S+ is \d+ bytes, more than a game's file may be \(4, --game-max-file\)},
+    args => [ '--game-max-file', 4 ]);
+  $refused->('a package over --game-max-total', qr{more than a game may \(100, --game-max-total\)}, args => [ '--game-max-total', 100 ]);
   $refused->('a damaged entry (CRC)', qr{ZORK123/BAD\.Z3 is damaged: CRC mismatch}, zip => $raw->(@good, [ 'ZORK123/BAD.Z3', 'x', crc => 1 ]));
   $refused->('an entry twice', qr{ZORK123/ZORK1\.Z3 appears twice}, zip => $raw->(@good, 'ZORK123/ZORK1.Z3'));
   $refused->('a lower case name', qr{zork3\.bat is not a DOS 8\.3 name in capitals}, zip => $raw->(@good, [ 'zork3.bat', "x\r\n" ]));
@@ -1234,7 +1278,9 @@ sub prog ($name, %r) {
   $refused->('an interpreter too old', qr{requires gr-dos/z16 v0\.02 or later, but dist16/lock ships v0\.01},
     z16 => { name => 'z16', releases => [ { tag => 'v0.01', latest => 1, license => 'MIT', assets => { 'z16.exe' => mz(600, 'z16') } } ] });
   $refused->('two games with one directory', qr{GAMES\\ZORK123 is also gr-dos/(zork123|zork456)'s},
-    config => $config . "game gr-dos/zork456 asset=zork456-0.02.zip\n", more => [ $game->('zork456', $raw->('ZORK123/ZORK1.Z3', [ 'ZORK4.BAT', "x\r\n" ])) ]);
+    config => $config . "game gr-dos/zork456 asset=zork456-0.02.zip license-file=ZORK123/ZORK123.LIC\n"
+      . "game-notice gr-dos/zork456 ZORK123/ZORK123.LIC its license\n",
+    more => [ $game->('zork456', $raw->('ZORK123/ZORK1.Z3', [ 'ZORK123/ZORK123.LIC', license_text('gr-dos/zork456', 'MIT') ], [ 'ZORK4.BAT', "x\r\n" ])) ]);
   $refused->('a launcher with the name of GR-DOS\'s command', qr{the launcher MORE\.BAT has the name of MORE\.COM},
     zip => $raw->(@good, [ 'MORE.BAT', "x\r\n" ]));
   $refused->('a launcher with the name of a program', qr{the launcher MD5SUM\.BAT has the name of gr-dos/md5sum16's MD5SUM\.EXE},
@@ -1247,17 +1293,20 @@ sub prog ($name, %r) {
     "game gr-dos/zork123 asset=z.zip frob=1\n" => qr{unknown game option frob=1},
     "game gr-dos/zork123 asset=z.zip requires=gr-dos/z16\n" => qr{requires= is OWNER/NAME\@TAG},
     "game gr-dos/zork123 asset=z.zip license-file=../LICENSE\n" => qr{\.\./LICENSE is not a DOS path in the package},
-    "game gr-dos/zork123 asset=z.zip checksum=z.zip\n" => qr{checksum= names the archive},
-    "game gr-dos/zork123 asset=z.zip\ngame gr-dos/zork123 asset=z.zip\n" => qr{gr-dos/zork123 is a game twice},
+    "game gr-dos/zork123 asset=z.zip checksum=z.zip license-file=Z/Z.LIC\n" => qr{checksum= names the archive},
+    "game gr-dos/zork123 asset=z.zip\n" => qr{gr-dos/zork123: license-file= is required},
+    "game gr-dos/zork123 asset=z.zip license-file=Z/Z.LIC\ngame-notice gr-dos/zork123 Z/OTHER.TXT a notice\n"
+      => qr{gr-dos/zork123's license-file= Z/Z\.LIC is not one of its game-notice lines},
+    "game gr-dos/zork123 asset=z.zip license-file=Z/Z.LIC\ngame gr-dos/zork123 asset=z.zip\n" => qr{gr-dos/zork123 is a game twice},
     "game-notice gr-dos/zork123 ZORK123/LICENSE.TXT the license\n" => qr{gr-dos/zork123 is not a game},
-    "game gr-dos/zork123 asset=z.zip\ngame-notice gr-dos/zork123 ZORK123/LICENSE.TXT\n" => qr{what the notice is is required},
-    "game gr-dos/zork123 asset=z.zip\ngame-notice gr-dos/zork123 zork123/license.txt the license\n" => qr{is not a DOS path in the package},
-    "game gr-dos/z16 asset=z.zip\ninclude gr-dos/z16\n" => qr{is both a game and a program},
+    "game gr-dos/zork123 asset=z.zip license-file=Z/Z.LIC\ngame-notice gr-dos/zork123 ZORK123/LICENSE.TXT\n" => qr{what the notice is is required},
+    "game gr-dos/zork123 asset=z.zip license-file=Z/Z.LIC\ngame-notice gr-dos/zork123 zork123/license.txt the license\n" => qr{is not a DOS path in the package},
+    "game gr-dos/z16 asset=z.zip license-file=Z/Z.LIC\ngame-notice gr-dos/z16 Z/Z.LIC its license\ninclude gr-dos/z16\n" => qr{is both a game and a program},
   );
   for my $c (sort keys %cfg) {
     spew("$dir/config", "$base_config$c");
     ($rc, $o) = dist16($dir, 'list');
-    ok($rc == 2 && $o =~ $cfg{$c}, "a config error: @{[ $c =~ s/\n/; /gr ]}") or diag($o);
+    ok(scalar($rc == 2 && $o =~ $cfg{$c}), "a config error: @{[ $c =~ s/\n/; /gr ]}") or diag($o);
   }
   spew("$dir/config", $config);
 }
