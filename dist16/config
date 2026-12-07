@@ -64,3 +64,21 @@ license-override gr-dos/tcl16 TCL LICENSE sha256=b9ee1e757486a359ba286d22c007f05
 # aggregation of separately licensed programs: this does not change the
 # license of the kernel or of any other program.
 source-license GPL-2.0-or-later GPL-1.0-or-later
+
+# Game and other data packages (issue #133, docs/games.md): named here
+# one by one, never discovered, each a release's ZIP that unpacks into
+# GAMES (the release ZIP's, and C:\GAMES on a CF install): launchers,
+# .BAT files, beside a directory of the game's own files. They are on no
+# floppy, star16 disk or PATH. requires= is the interpreter the launchers
+# run, which the lock must ship, at that release or later.
+#
+# gr-dos/zork123: Infocom's original Zork I, II and III story files,
+# unchanged from Microsoft's MIT-licensed historicalsource/zork1..3, with
+# ZORK1.BAT, ZORK2.BAT and ZORK3.BAT, for z16 v0.02, the first with
+# GRSAVE (gr-dos/z16#8). LICENSE.TXT is Microsoft's license of the
+# stories; ZORK123.LIC is zork123's own, of the launchers and packaging,
+# which license-file= checks is the repository's LICENSE.
+game gr-dos/zork123 tag=v0.02 asset=zork123-0.02.zip checksum=zork123-0.02.zip.sha256 requires=gr-dos/z16@v0.02 license-file=ZORK123/ZORK123.LIC
+game-notice gr-dos/zork123 ZORK123/LICENSE.TXT Microsoft's MIT license, for the story files
+game-notice gr-dos/zork123 ZORK123/ZORK123.LIC zork123's MIT license, for the launchers and the packaging
+game-notice gr-dos/zork123 ZORK123/PROVENAN.TXT where each story file comes from: repository, commit, path and SHA-256

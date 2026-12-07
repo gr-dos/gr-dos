@@ -1,0 +1,237 @@
+# Games (issue #133)
+
+GR-DOS's full distribution carries games: the release ZIP's `GAMES`
+directory, and `C:\GAMES` on a CF card or hard disk installed with
+[`scripts/deploy-cf`](deploy-cf.md). The first are Infocom's original Zork
+I, II and III, from [gr-dos/zork123](https://github.com/gr-dos/zork123),
+played with Z16.EXE, the Z-machine interpreter from
+[gr-dos/z16](https://github.com/gr-dos/z16), in `C:\DOS`.
+
+```text
+C:\GAMES\ZORK1.BAT       Zork I: The Great Underground Empire
+C:\GAMES\ZORK2.BAT       Zork II: The Wizard of Frobozz
+C:\GAMES\ZORK3.BAT       Zork III: The Dungeon Master
+C:\GAMES\ZORK123\        the story files, README.TXT, LICENSE.TXT,
+                         ZORK123.LIC and PROVENAN.TXT
+```
+
+To play, go to the games directory and type a launcher's name:
+
+```bat
+CD \GAMES
+ZORK1
+```
+
+The games are on no boot floppy and no star16 disk, and neither
+`C:\GAMES` nor any game's directory is on the `PATH`.
+
+## The package contract
+
+A game package is the release of a GitHub project, a ZIP archive, that
+unpacks into the games root as it is, like Sierra's `C:\SIERRA`. It is
+the same for a native game and for one that needs an interpreter:
+
+- **Launchers at the root.** One or more DOS batch files, `.BAT`, with
+  DOS line ends (CR LF), the only files at the package's root. A launcher
+  is run from the games root, uses only relative paths, and returns there,
+  as best it can, when the game ends:
+
+  ```bat
+  @ECHO OFF
+  CD ZORK123
+  Z16 ZORK1.Z3
+  CD ..
+  ```
+
+  zork123's launchers also check that `ZORK123\ZORK1.Z3` is there first,
+  and say how to run them if not.
+- **A directory of its own.** The game's files, in one or more
+  directories beside the launchers, such as `ZORK123`. Two packages may
+  not share a name at the root, launcher or directory.
+- **DOS names.** Every file and directory name is 8.3, in capitals, and
+  none is a device's (`CON`, `AUX`, `NUL`, ...). Text files have DOS line
+  ends. No path under `\GAMES\` is longer than DOS's 64 characters.
+- **No interpreter inside.** A game that needs one names it; the
+  distribution ships it in `C:\DOS`, on the `PATH`. zork123 needs z16
+  v0.02 or later, the first with `GRSAVE` (below).
+- **Licenses and provenance in its directory.** A package must carry its
+  repository's license (`license-file=`, below), so a CF install has it
+  beside the game, not only the release ZIP's README; and any other
+  notice its files need, such as the story files' own. zork123 keeps
+  `LICENSE.TXT`, Microsoft's MIT license of the story files, apart from
+  `ZORK123.LIC`, its own MIT license of the launchers and packaging, and
+  `PROVENAN.TXT`, where each story file comes from. The MIT license grants
+  no trademark rights; Zork is named only to say what the games are.
+
+Moving the whole games root (`C:\GAMES` to `D:\OLD\GAMES`, say) is
+supported: the launchers find their directories relative to it. Moving a
+game's directory without its launchers is not. There is no general game
+launcher or menu.
+
+## Saves: GRSAVE
+
+C: is the distribution's: `deploy-cf update` formats it afresh, `C:\GAMES`
+with it. D: and the other data drives are yours, and are never written by
+an update. So saves must not go in `C:\GAMES`.
+
+The convention is the environment variable `GRSAVE`, the directory saves
+go in. A game saves in a directory of it named after the game's own
+directory, so games never share one, and their saves follow them if the
+games root moves:
+
+```bat
+SET GRSAVE=D:\SAVES
+```
+
+| Game | Saves in |
+|---|---|
+| Zork I, II, III (`C:\GAMES\ZORK123`) | `D:\SAVES\ZORK123\ZORK1.SAV`, `ZORK2.SAV`, `ZORK3.SAV` |
+
+- **On a CF install**, `deploy-cf` writes `SET GRSAVE=D:\SAVES` into the
+  generated `C:\AUTOEXEC.BAT`, before it calls `D:\AUTOEXEC.BAT`, which
+  can change it. The interpreter creates `D:\SAVES` and the game's
+  directory the first time it saves. `D:\SAVES` survives every update.
+- **Unset or empty**, saves go where they always did: in the current
+  directory, which a launcher makes the game's own. That is fine on a
+  floppy or a disk you manage yourself, but not on a CF install's C:.
+- **A name typed with a drive or directory** (`A:MINE.SAV`) is used as it
+  is; a bare name (`MINE.SAV`) goes in the `GRSAVE` directory too.
+
+z16 implements it (gr-dos/z16#8; its README's "Save directory"), and
+agi16 is to follow (gr-dos/agi16#16). A new interpreter or game should do
+the same: read `GRSAVE`, take the name of the directory the game's data is
+in, create both when it first saves, and never save in `C:\GAMES` on a CF
+install.
+
+### Without a D:, or without a CF install
+
+Keep `GRSAVE` on a disk that is yours, set in your own `AUTOEXEC.BAT`:
+
+```bat
+SET GRSAVE=C:\SAVES
+```
+
+on a hard disk installed with FDISK, FORMAT and SYS, where nothing
+replaces C:; or `SET GRSAVE=B:\` to save on the floppy in B: of a two
+floppy system (`B:\ZORK123\ZORK1.SAV`). To install the games yourself,
+copy the release ZIP's `GAMES` directory, as it is, anywhere (`C:\GAMES`,
+for example), and the programs of its `BIN`, z16's among them, to a
+directory on the `PATH`.
+
+### Your own games
+
+Put games you install yourself, and their saves, on D:, not in
+`C:\GAMES`: every `deploy-cf update` replaces C:, and with it anything
+added there. The same layout works on D:: `D:\GAMES`, with launchers
+beside each game's directory, and `GRSAVE` pointing at `D:\SAVES`.
+
+## How the distribution gets them
+
+Game packages are pinned like the `*16` programs, by
+[`scripts/dist16`](dist16.md), but are never discovered: each one is a
+`game` line in [`dist16/config`](../dist16/config).
+
+```text
+game gr-dos/zork123 tag=v0.02 asset=zork123-0.02.zip checksum=zork123-0.02.zip.sha256 requires=gr-dos/z16@v0.02 license-file=ZORK123/ZORK123.LIC
+game-notice gr-dos/zork123 ZORK123/LICENSE.TXT Microsoft's MIT license, for the story files
+game-notice gr-dos/zork123 ZORK123/ZORK123.LIC zork123's MIT license, for the launchers and the packaging
+game-notice gr-dos/zork123 ZORK123/PROVENAN.TXT where each story file comes from: repository, commit, path and SHA-256
+```
+
+| Option | Meaning |
+|---|---|
+| `tag=TAG` | the release; without it, the latest, which `make dist16-resolve` pins |
+| `asset=FILE.zip` | the release's archive (required) |
+| `checksum=FILE` | the release's `sha256sum` file of the archive, which must agree |
+| `requires=OWNER/NAME@TAG` | a program the launchers run, which the lock must ship at that release or later (any number) |
+| `license-file=PATH` | the package's copy of its repository's license, which must be the same text, but for its line ends (required, and one of its `game-notice` lines) |
+| `game-notice REPO PATH WHAT` | a license or notice in the package, which the release ZIP's README carries in full with WHAT it is (any number) |
+
+`make dist16-resolve` reads the release, checks the repository's license
+at the release's commit (it must be a permissive one, a `license` of the
+config), downloads the archive against GitHub's size and digest and the
+checksum file, unpacks it in memory, and writes to `dist16/lock`, after the
+programs:
+
+```text
+game REPO TAG COMMIT ASSET SIZE SHA256 SPDX LICENSE LICENSE_SHA256
+file REPO PATH SIZE SHA256
+game-notice REPO PATH WHAT
+```
+
+with one `file` line for each file the archive unpacks, in its order. A
+game that cannot be shipped stops `resolve`, which then leaves the lock as
+it was: it is named in the config, so it is never left out silently.
+
+The archive is read from its central directory, by dist16 itself, never
+by unpacking it on disk. It is refused if anything in it is not a plain,
+safe file or directory: an absolute path, a drive, a backslash, a `..` or
+`.` part, a symbolic link or other special file, a volume label, an
+encrypted entry, another compression method than stored or deflate, a
+damaged entry (CRC, sizes, or a deflate stream cut short or with data
+after it), a name twice, or two names DOS would take for one; if it is
+not a plain ZIP: a local header that does not say what the central
+directory does (flags, method, CRC, sizes), an entry with a data
+descriptor, a central directory not exactly the length its end record
+gives, or data after that record; if it is too big: no file may unpack
+to more than 16 MiB, nor the archive to more than 32 MiB in all
+(`--game-max-file`, `--game-max-total`), checked against the sizes it
+declares before anything is inflated, and while inflating, which stops
+at an entry's declared size; and if it does not keep
+the contract above: a name that is not 8.3 in capitals or is a device's, a
+file that is also a directory, an empty directory, a path too long, a file
+at the root that is not a `.BAT`, no launcher, a launcher without DOS line
+ends, or no directory of the game's files. Between packages and programs:
+two packages with a name in common at the root, a launcher with the name
+of one of GR-DOS's commands or a program in `C:\DOS` (whatever the
+extension, so `MORE.BAT` would be refused), or a `requires=` the lock does
+not meet.
+
+The build uses only the lock. `make` (`scripts/dist16 fetch`) downloads
+the archive into `build/tools/dist16` if no verified copy is there,
+unpacks it only if it gives exactly the files the lock pins, by path, size
+and SHA-256, and stages them in `build/linux/dist16/GAMES`, with
+`games.txt`, their manifest for the CF install (stamped with the
+archive's times). From there:
+
+- **The release ZIP** has them in `GAMES`, and its `README.txt` a *Games*
+  section, from `scripts/dist16 games`: each game's release, commit,
+  archive URL and SHA-256, the interpreter it needs, its launchers and
+  notices, and how saves work. Its notices are in full at the end, with
+  the other licenses.
+- **The CF distribution**, `build/linux/cf`, has them in `GAMES` with
+  `games.txt`, which `deploy-cf` installs as `C:\GAMES` on every
+  provision and update.
+- **The floppies and star16 disks** do not: game files are never in
+  `scripts/dist16 list`, so the floppy manifests (`image/files-*k.txt`)
+  and the star16 disks do not change with them.
+
+`scripts/dist16 check-dist` checks the ZIP's tree (`make dist`) and the CF
+distribution (`make`): `GAMES` must hold exactly the files the lock pins,
+unchanged; the CF one `games.txt`, and the ZIP's README each game and its
+notices in full.
+
+To add a game, release it as a package keeping the contract, add its
+`game` line (and `game-notice` lines) to `dist16/config`, and run
+`make dist16-resolve`. Review the new `game`, `file` and `game-notice`
+lines of `dist16/lock`, as for a program ([dist16.md](dist16.md#updating-and-reviewing-an-update)).
+
+## Tests
+
+- `make test-dist16` ([dist16.md](dist16.md#tests)) resolves, locks,
+  fetches (offline too) and packages a game against a fake GitHub, checks
+  that its files are in no program list, and refuses each archive,
+  release, lock and config above.
+- `make test-deploy-cf` provisions disk images and boots them in QEMU
+  ([deploy-cf.md](deploy-cf.md#tests)). `C:\GAMES` must hold every file
+  of `games.txt` unchanged, and `C:\AUTOEXEC.BAT` set
+  `GRSAVE=D:\SAVES`. At the first boot, `D:\AUTOEXEC.BAT` runs Zork I and
+  III from their launchers in `C:\GAMES`, and Zork II from a copy of the
+  games root in `D:\MOVED`, each through `COMMAND /C` with its input from
+  a file (z16's stream mode) and its output to COM1. Each must show its
+  title and release, save with the name z16 offers in
+  `D:\SAVES\ZORK123`, and return to the games directory. The three saves
+  must then be Quetzal files on D:, and `fsck.fat` must find D: clean.
+  After three updates of C:, the second boot restores Zork I's save, with
+  the leaflet it carried, and Zork II's, made in `D:\MOVED`, from
+  `C:\GAMES`.

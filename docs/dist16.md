@@ -16,13 +16,13 @@ release.
 |---|---|---|
 | `make dist16-resolve` | finds the repositories, checks their releases, rewrites `dist16/lock` and reports what it included and left out | GitHub API, downloads |
 | `make dist16-check` | the same report, plus how the lock differs from what `resolve` would write (exit 1 if it does) | GitHub API, downloads |
-| `make` (`scripts/dist16 fetch`) | downloads what the lock pins into `build/tools/dist16`, checks it, and stages it in `build/linux/dist16` | only for files not already cached and verified |
+| `make` (`scripts/dist16 fetch`) | downloads what the lock pins into `build/tools/dist16`, checks it, and stages it in `build/linux/dist16` (the game packages unpacked in its `GAMES`) | only for files not already cached and verified |
 | `make test-dist16` | the tests, against a fake GitHub | none |
 
 ## What is shipped
 
 The current lock includes CAT, CRCSUM, DF, DIFF, EDIT, GZIP, LESS, LS,
-MD5SUM, PATCH, RETROFCH, TAR, TCL, TERM16, TRUNCATE, UNAME and WHICH from `gr-dos`, TICO from
+MD5SUM, PATCH, RETROFCH, TAR, TCL, TERM16, TRUNCATE, UNAME, WHICH and Z16 from `gr-dos`, TICO from
 `tico-edit`, and SPROCKET from `plicease` (issue #37), with its license
 notice, SPROCKET.LIC ([License assets](#license-assets)).
 TCL's license is taken from a [license override](#license-overrides),
@@ -67,6 +67,17 @@ fit on a 1.44 MB disk, or on a 1.2 MB one. With the lock as it is (about
 840 KB) the disks are `1440k` and `1200k`. `make test-star16` boots GR-DOS
 with each disk in B:, lists it, compares its `TICO.EXE` with the boot
 disk's and runs `CAT` from it.
+
+### Game packages
+
+`dist16/config` also names game packages, one by one (issue #133): a
+release's ZIP that unpacks into the release ZIP's `GAMES` and a CF
+install's `C:\GAMES`, never into `C:\DOS`, the ZIP's `BIN`, a floppy or a
+star16 disk. The lock pins each one's release, archive and every file in
+it, after the programs. [games.md](games.md) has the package contract,
+the config and lock lines, and how they are checked and shipped. The
+current lock ships gr-dos/zork123 v0.02, Zork I, II and III, for Z16.EXE
+(gr-dos/z16 v0.02).
 
 ## Discovery
 
@@ -172,7 +183,9 @@ note         tico-edit/tico16 is pinned at v0.02; the latest release is v0.03
 ## The lock
 
 `dist16/lock` is written only by `resolve`, sorted by repository, so the
-same GitHub state always gives the same lock. Each program line holds:
+same GitHub state always gives the same lock; the game packages come
+last, with their `game`, `file` and `game-notice` lines
+([games.md](games.md#how-the-distribution-gets-them)). Each program line holds:
 
 ```text
 program REPO TAG COMMIT ASSET NAME SIZE SHA256 SPDX LICENSE LICENSE_SHA256
@@ -630,6 +643,38 @@ downloads and raw files. It needs no network. It covers:
 - **GitHub failures:** a rate limit (403), a server error, and an unknown
   owner. Each leaves the lock unchanged, and so does a `required`
   repository with no release.
+- **Game packages (issue #133):** a game named in the config, with its
+  checksum file, interpreter and notices, resolved, locked with each file
+  of its archive, in no program list, fetched (offline too) into `GAMES`
+  with `games.txt`, described by `games` and `notices`, and checked by
+  `check-dist` in the ZIP and CF layouts. Each of these is refused, and
+  `resolve` keeps the lock: a path with `..`, an absolute one, a
+  backslash, a drive, a symbolic link, a device file, a volume label, an
+  encrypted, unsupported or damaged entry, a data descriptor, a local
+  header that disagrees with the central directory (flags, method, CRC
+  or sizes), a central directory not the length its end record gives,
+  data after that record, a file or package larger than
+  `--game-max-file` or `--game-max-total` as declared, a deflate stream
+  that inflates past its declared size, a name twice, lower case, two
+  names one to DOS, a long name, a device's name, a file that is also a
+  directory, an empty directory, a path over 64 characters, a file at the
+  root that is not a launcher, no launcher, no directory, a launcher with
+  Unix line ends, an archive that is not a ZIP, a checksum file that does
+  not match or is another file's, no checksum or archive asset, a
+  `license-file=` that is not the repository's license, a missing notice,
+  a license that is not permissive, no such release, no interpreter or
+  one too old, two games with one directory, and a launcher with the name
+  of GR-DOS's or a program's. `check-dist` refuses an extra, changed or
+  missing file in `GAMES`, a README without the notices and a CF install
+  without `games.txt`; the lock is refused with a game the config does not
+  name or without one it does, another archive or release, other notices,
+  lines out of place, a path that is not 8.3, a notice that is not a file
+  of the package, an unmet `requires=` and no launcher; `fetch` refuses an
+  archive that does not unpack to the lock's files, and a corrupt cache;
+  and each config error, a game without `license-file=` or with one that
+  is not among its `game-notice` lines among them. `test-deploy-cf`'s
+  `failures` run checks that deploy-cf and run-dosbox refuse a malformed
+  `games.txt`.
 - **Determinism and reproducibility:** resolve gives the same lock twice;
   `check` reports a new release as drift without changing the lock;
   `fetch` reproduces the files offline from the cache, refuses a corrupt

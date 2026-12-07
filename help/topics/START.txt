@@ -41,5 +41,6 @@ Examples
 Where to go next
   HELP FLOPPY    Working with the GR-DOS floppy in A: and your data in B:.
   HELP HARDDISK  Installing on a hard disk or CF card, and C:\DOS.
+  HELP GAMES     The games in C:\GAMES, and where they save.
   HELP CONFIG    CONFIG.SYS, read when the computer starts.
   HELP GRDOS     What GR-DOS adds to MS-DOS 4.00, and its licenses.

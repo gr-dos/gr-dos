@@ -1,0 +1,46 @@
+Topic: GAMES
+Aliases: ZORK ZORK1 ZORK2 ZORK3 GRSAVE SAVES
+Summary: The games in C:\GAMES, and where they save
+Origin: GR-DOS
+Group: guide
+
+A CF install's C:\GAMES, and the release ZIP's GAMES, have games, each
+a release of its own GitHub project, unchanged. The first are Infocom's
+original Zork I, II and III (github.com/gr-dos/zork123), played with
+Z16, the Z-machine interpreter in C:\DOS (github.com/gr-dos/z16):
+  ZORK1      Zork I: The Great Underground Empire
+  ZORK2      Zork II: The Wizard of Frobozz
+  ZORK3      Zork III: The Dungeon Master
+Each game is one or more launchers, .BAT files, beside a directory of
+its own files, such as ZORK123. Go to C:\GAMES and type a launcher's
+name: it runs the game, and returns to C:\GAMES when the game ends.
+C:\GAMES is not on the PATH. ZORK123\README.TXT says how to play.
+
+Examples
+  CD \GAMES
+    Goes to the games directory.
+  ZORK1
+    Plays Zork I, from C:\GAMES.
+
+Saves
+  Every update of a CF card replaces C:, C:\GAMES with it, so games save
+  in the directory the environment variable GRSAVE names, in a directory
+  named after the game's own: with GRSAVE=D:\SAVES, Zork saves in
+  D:\SAVES\ZORK123 (ZORK1.SAV, ZORK2.SAV, ZORK3.SAV). C:\AUTOEXEC.BAT
+  sets GRSAVE=D:\SAVES, and updates never write to D:. Without GRSAVE,
+  saves go in the current directory, the game's own.
+
+Examples
+  SET GRSAVE=D:\SAVES
+    Saves games in D:\SAVES, as C:\AUTOEXEC.BAT does.
+  SET GRSAVE=C:\SAVES
+    Saves them in C:\SAVES, on a hard disk set up with FDISK and FORMAT,
+    which nothing replaces.
+
+Notes
+  The launchers use relative paths: the whole games directory can be
+  copied or moved, with each launcher beside its game's directory, and
+  the saves still go in the same place. Keep games you add yourself,
+  and their saves, on D: (D:\GAMES, for example), not in C:\GAMES.
+  Each game's license is in its directory (ZORK123\LICENSE.TXT and
+  ZORK123.LIC), with where it comes from (PROVENAN.TXT).

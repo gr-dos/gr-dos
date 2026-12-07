@@ -30,18 +30,19 @@ From Linux, on a CF card or disk image
   C:        About 10 MB: the system. Replaced in full at every update.
   C:\DOS    Every program and data file, including the *16 programs
             (HELP DIST16). PATH is C:\DOS.
+  C:\GAMES  Games, such as Zork; they save in D:\SAVES (HELP GAMES).
   D:, E:..  FAT16 drives over the rest of the card, at most 2000 MB
             each. An update never writes to them.
 
 What is yours, and what is replaced
   C:\CONFIG.SYS (FILES=20, BUFFERS=20) and C:\AUTOEXEC.BAT (PROMPT $P$G,
-  PATH C:\DOS) are written again at every update, and anything else
-  you put on C: is removed. C:\AUTOEXEC.BAT ends by calling
-  D:\AUTOEXEC.BAT if there is one: put your own PATH (keep C:\DOS in
-  it), KEYB, MODE and the rest there. C:\CONFIG.SYS ends with
+  PATH C:\DOS, SET GRSAVE=D:\SAVES) are written again at every update,
+  and anything else you put on C: is removed. C:\AUTOEXEC.BAT ends by
+  calling D:\AUTOEXEC.BAT if there is one: put your own PATH (keep
+  C:\DOS in it), KEYB, MODE and the rest there. C:\CONFIG.SYS ends with
   INCLUDEFILE=D:\CONFIG.SYS: put your CONFIG.SYS lines in D:\CONFIG.SYS
   (HELP CONFIG). Updates never change D:\AUTOEXEC.BAT or
-  D:\CONFIG.SYS. Keep your files on D: and beyond.
+  D:\CONFIG.SYS. Keep your files, games and saves on D: and beyond.
 
 Notes
   A second hard disk with a DOS partition takes D:, and the card's

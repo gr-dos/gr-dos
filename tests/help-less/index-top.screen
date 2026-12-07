@@ -6,6 +6,7 @@ Guides
   CODEPAGE      How code page switching fits together
   DIST16      * The *16 programs in C:\DOS, from the gr-dos GitHub projects
   FLOPPY      * Using GR-DOS from a floppy, with your data in B:
+  GAMES       * The games in C:\GAMES, and where they save
   GRDOS       * What GR-DOS adds to MS-DOS 4.00, and its licenses
   HARDDISK    * Installing GR-DOS on a hard disk or CF card
   START       * Getting started with GR-DOS
@@ -21,6 +22,5 @@ Commands (programs)
                  files
   COMP          Compares files byte by byte
   DEBUG         Tests, changes and assembles programs, and edits memory and
-                 disks
  INDEX  Line 1  WRAP  Q quit
 attr 24: 70x80

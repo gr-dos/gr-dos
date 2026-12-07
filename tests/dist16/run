@@ -6,6 +6,7 @@ use Digest::SHA qw( sha256_hex );
 use File::Basename qw( dirname );
 use File::Path qw( make_path remove_tree );
 use Archive::Tar ();
+use Compress::Raw::Zlib ();
 use IO::Compress::Gzip ();
 use IO::Compress::Zip ();
 use JSON::PP ();
@@ -94,14 +95,53 @@ sub tgz (%files) {
 
 sub zip (%files) {
   my @names = sort keys %files;
-  my $z = IO::Compress::Zip->new(\my $out, Name => shift(@names), Minimal => 1) or die;
+  my $z = IO::Compress::Zip->new(\my $out, Name => shift(@names), Minimal => 1, Stream => 0) or die;
   $z->print($files{ (sort keys %files)[0] });
   for my $n (@names) {
-    $z->newStream(Name => $n, Minimal => 1);
+    $z->newStream(Name => $n, Minimal => 1, Stream => 0);
     $z->print($files{$n});
   }
   $z->close;
   return $out;
+}
+
+# A ZIP archive built by hand, stored, to make the ones a game package
+# must not be (issue #133): each entry [ NAME, DATA, %opt ], with mode =>
+# its Unix mode (host => 3, the default) or dosattr => its DOS attributes
+# (host => 0), flags => the general purpose flags, method => the
+# compression method it claims, crc => a CRC-32 in place of the right one,
+# deflate => 1 to deflate it (method 8), usize => the uncompressed size it
+# claims; and lflags, lmethod, lcrc, lcsize and lusize, what its local
+# header says, where it differs from the central directory. A first
+# argument { cd_size => n, cd_pad => DATA, trailing => DATA } gives the
+# central directory's length in the end record, bytes after its entries,
+# and data after that record.
+sub rawzip (@entries) {
+  my %z = ref $entries[0] eq 'HASH' ? shift(@entries)->%* : ();
+  my($local, $central) = ('', '');
+  my($time, $date) = (0x6000, (46 << 9) | (12 << 5) | 7);
+  for my $e (@entries) {
+    my($name, $data, %o) = @$e;
+    my $crc = $o{crc} // Compress::Raw::Zlib::crc32($data);
+    my $usize = $o{usize} // length $data;
+    if($o{deflate}) {
+      my $d = Compress::Raw::Zlib::Deflate->new(-WindowBits => -Compress::Raw::Zlib::MAX_WBITS(), -AppendOutput => 1);
+      my $out = '';
+      $d->deflate($data, $out);
+      $d->flush($out);
+      $data = $out;
+    }
+    my($method, $flags, $host) = ($o{method} // ($o{deflate} ? 8 : 0), $o{flags} // 0, $o{host} // 3);
+    my $eattr = $host == 3 ? ($o{mode} // ($name =~ m{/$} ? 040755 : 0100644)) << 16 : $o{dosattr} // 0;
+    my $off = length $local;
+    $local .= pack('V v5 V3 v2', 0x04034b50, 20, $o{lflags} // $flags, $o{lmethod} // $method, $time, $date, $o{lcrc} // $crc,
+      $o{lcsize} // length $data, $o{lusize} // $usize, length $name, 0) . $name . $data;
+    $central .= pack('V v6 V3 v5 V2', 0x02014b50, ($host << 8) | 20, 20, $flags, $method, $time, $date, $crc, length $data,
+      $usize, length $name, 0, 0, 0, 0, $eattr, $off) . $name;
+  }
+  $central .= $z{cd_pad} // '';
+  return $local . $central . pack('V v4 V2 v', 0x06054b50, 0, 0, scalar @entries, scalar @entries,
+    $z{cd_size} // length $central, length $local, 0) . ($z{trailing} // '');
 }
 
 # The fake GitHub, in $dir: owners' repositories and their releases.
@@ -988,6 +1028,285 @@ sub prog ($name, %r) {
     spew("$dir/config", "$base_config$c");
     ($rc, $o) = dist16($dir, 'list');
     ok($rc == 2 && $o =~ $cfg{$c}, "a config error: @{[ $c =~ s/\n/; /gr ]}") or diag($o);
+  }
+  spew("$dir/config", $config);
+}
+
+# 14. Game packages (issue #133): a release's ZIP, named in the config
+# (never discovered), resolved, locked with each file it unpacks and its
+# notices, fetched (offline too), unpacked into GAMES with a manifest for
+# the CF install, described in README.txt and checked by check-dist; and
+# each archive, release and lock that is refused.
+{
+  my $dos = sub (@lines) { join '', map { "$_\r\n" } @lines };
+  my $bat = sub ($n) { $dos->('@ECHO OFF', 'CD ZORK123', "Z16 ZORK$n.Z3", 'CD ..') };
+  my $mit = license_text('gr-dos/zork123', 'MIT');
+  my %pkg = ('ZORK1.BAT' => $bat->(1), 'ZORK2.BAT' => $bat->(2), 'ZORK123/ZORK1.Z3' => "\x03story one",
+    'ZORK123/ZORK2.Z3' => "\x03story two", 'ZORK123/LICENSE.TXT' => $dos->('MIT License', 'Copyright (c) 2025 Microsoft'),
+    'ZORK123/ZORK123.LIC' => $mit =~ s/\n/\r\n/gr, 'ZORK123/PROVENAN.TXT' => $dos->('where the stories come from'));
+  # The archive, made once: IO::Compress::Zip stamps it with the time.
+  my $pkgzip = zip(%pkg);
+  my $game = sub ($name, $zip, %r) {
+    my $asset = "$name-0.02.zip";
+    return { name => $name, releases => [ { tag => 'v0.02', latest => 1, license => 'MIT',
+      assets => { $asset => $zip, "$asset.sha256" => sha256_hex($zip) . "  $asset\n" }, %r } ] };
+  };
+  my $notices = join '', map { "game-notice gr-dos/zork123 $_\n" } "ZORK123/LICENSE.TXT Microsoft's MIT license, for the stories",
+    "ZORK123/ZORK123.LIC zork123's MIT license, for the launchers", 'ZORK123/PROVENAN.TXT where each story comes from';
+  my $gline = sub (%o) { "game gr-dos/zork123 tag=v0.02 asset=zork123-0.02.zip checksum=zork123-0.02.zip.sha256"
+    . " requires=gr-dos/z16\@@{[ $o{requires} // 'v0.02' ]} license-file=ZORK123/ZORK123.LIC\n" };
+  my $config = $base_config . $gline->() . $notices;
+  my $z16 = { name => 'z16', releases => [ { tag => 'v0.02', latest => 1, license => 'MIT', assets => { 'z16.exe' => mz(600, 'z16') } } ] };
+  my $owners = { 'gr-dos' => [ prog('md5sum16'), $z16, $game->('zork123', $pkgzip) ] };
+  my $dir = github(config => $config, owners => $owners);
+  my($rc, $o) = dist16($dir, 'resolve');
+  my $lines = lock_lines($dir);
+  ok($rc == 0, 'games: resolve succeeds') or diag($o);
+  my $zsha = sha256_hex($pkgzip);
+  ok(has($lines, qr{^game gr-dos/zork123 v0\.02 [0-9a-f]{40} zork123-0\.02\.zip \d+ \Q$zsha\E MIT LICENSE [0-9a-f]{64}$}),
+    'the game is locked: its release, commit, archive and SHA-256, and its license');
+  my @files = map { /^file gr-dos\/zork123 (\S+) (\d+) ([0-9a-f]{64})$/ ? [$1, $2, $3] : () } @$lines;
+  ok(join(' ', map { $_->[0] } @files) eq join(' ', sort keys %pkg)
+    && !grep({ $_->[1] != length $pkg{$_->[0]} || $_->[2] ne sha256_hex($pkg{$_->[0]}) } @files),
+    'each file the archive unpacks is locked, with its size and SHA-256, in the archive\'s order');
+  ok(has($lines, qr{^game-notice gr-dos/zork123 ZORK123/LICENSE\.TXT Microsoft's MIT license, for the stories$})
+    && has($lines, qr{^game-notice gr-dos/zork123 ZORK123/ZORK123\.LIC zork123's MIT license, for the launchers$}),
+    'and its notices, with what each is');
+  ok($lines->[-1] =~ /^game-notice / && !grep({ /^(program|skip) / } @$lines[ (grep { $lines->[$_] =~ /^game / } 0 .. $#$lines)[0] .. $#$lines ]),
+    'the games come after the programs');
+  ok(!has($lines, qr{zork123}i) || !has($lines, qr{^(program|skip) gr-dos/zork123}), 'zork123 is not discovered as a program');
+  ok($o =~ m{^game +gr-dos/zork123 v0\.02 zork123-0\.02\.zip, MIT, 7 files under GAMES, for gr-dos/z16 v0\.02 or later, notice ZORK123/LICENSE\.TXT}m,
+    'the report names the game') or diag($o);
+  my $first = slurp("$dir/lock");
+  dist16($dir, 'resolve');
+  ok(slurp("$dir/lock") eq $first, 'games: resolving again writes the same lock');
+  ($rc, $o) = dist16($dir, 'check');
+  ok($rc == 0, 'games: check finds the lock up to date');
+
+  # The game is in none of the program lists: not C:\DOS's, the ZIP's BIN,
+  # a floppy's or a star16 disk's.
+  ($rc, $o) = dist16($dir, 'list');
+  ok($rc == 0 && $o eq "MD5SUM.EXE\nZ16.EXE\n", 'list: only the programs, no game file') or diag($o);
+  ($rc, $o) = dist16($dir, 'bin-list');
+  ok($rc == 0 && $o !~ /ZORK/, 'bin-list: no game file');
+  ($rc, $o) = dist16($dir, 'games-list');
+  ok($rc == 0 && $o eq join('', map { "GAMES/$_\n" } sort keys %pkg), 'games-list: the files under GAMES') or diag($o);
+
+  # fetch: GAMES, as the archive has it, its manifest and the license.
+  ($rc, $o) = dist16($dir, 'fetch', "$dir/dest");
+  ok($rc == 0 && !grep({ (slurp("$dir/dest/GAMES/$_") // '') ne $pkg{$_} } keys %pkg), 'fetch unpacks the game into GAMES, unchanged')
+    or diag($o);
+  my $manifest = slurp("$dir/dest/games.txt") // '';
+  my @m = split /\n/, $manifest;
+  ok(@m == keys %pkg && !grep({ !m{^[0-9a-f]{64}  \d+  ---A  \d{4}-\d\d-\d\d \d\d:\d\d:\d\d  GAMES/[A-Z0-9/.]+$} } @m)
+    && $m[0] =~ /^\Q@{[ sha256_hex($pkg{'ZORK1.BAT'}) ]}  @{[ length $pkg{'ZORK1.BAT'} ]}  ---A  \E\S+ \S+  GAMES\/ZORK1\.BAT$/,
+    'and games.txt, the CF manifest of them, by path') or diag($manifest);
+  ok(slurp("$dir/dest/licenses/game-gr-dos-zork123.txt") eq $mit, 'and the repository\'s license, in licenses');
+  ok(!-e "$dir/dest/ZORK1.BAT" && !-e "$dir/dest/ZORK123", 'and nothing of it beside the programs');
+  my(undef, $section) = dist16($dir, 'games');
+  ok($section =~ /^Games\n-----\n/ && $section =~ m{^gr-dos/zork123 v0\.02, MIT$}m && index($section, $zsha) >= 0
+    && $section =~ m{^  needs     BIN\\Z16\.EXE, gr-dos/z16 v0\.02 or later \(BIN has v0\.02\)$}m
+    && $section =~ m{^  GAMES\\ZORK1\.BAT +launcher$}m && $section =~ m{^  GAMES\\ZORK123\\LICENSE\.TXT +Microsoft's MIT license, for the stories$}m
+    && $section =~ /GRSAVE/, 'games: README.txt\'s section names the game, its archive, interpreter, launchers and notices')
+    or diag($section);
+  my(undef, $notices_out) = dist16($dir, 'notices', "$dir/dest");
+  ok($notices_out =~ m{^GAMES\\ZORK123\\LICENSE\.TXT: Microsoft's MIT license, for the stories$}m
+    && index($notices_out, "Copyright (c) 2025 Microsoft\n") >= 0 && index($notices_out, $mit) >= 0
+    && $notices_out =~ m{^GAMES\\ZORK123\\PROVENAN\.TXT: }m && $notices_out !~ m{^GAMES: gr-dos/zork123}m,
+    'notices: each game notice in full; the repository license only once, as license-file= names it') or diag($notices_out);
+  remove_tree("$dir/dl", "$dir/raw");
+  ($rc, $o) = dist16($dir, 'fetch', "$dir/dest2");
+  ok($rc == 0 && slurp("$dir/dest2/games.txt") eq $manifest && slurp("$dir/dest2/GAMES/ZORK123/ZORK1.Z3") eq $pkg{'ZORK123/ZORK1.Z3'},
+    'offline, fetch reproduces GAMES and games.txt from the cache') or diag($o);
+  my $cached = "$dir/cache/gr-dos/zork123/v0.02/zork123-0.02.zip";
+  my $good = slurp($cached);
+  spew($cached, 'tampered');
+  ($rc, $o) = dist16($dir, 'fetch', "$dir/dest3");
+  ok($rc == 2 && $o =~ /game gr-dos\/zork123 v0\.02 zork123-0\.02\.zip: cannot download .*no verified copy/, 'a corrupt cached archive is refused, not used')
+    or diag($o);
+  spew($cached, $good);
+
+  # check-dist: the ZIP's GAMES and README.txt, and the CF's GAMES and
+  # games.txt.
+  my $zipd = "$dir/zip";
+  my $pack = sub {
+    remove_tree($zipd);
+    make_path("$zipd/BIN");
+    system('cp', "$dir/dest/$_", "$zipd/BIN/") for 'MD5SUM.EXE', 'Z16.EXE';
+    system('cp', '-R', "$dir/dest/GAMES", "$zipd/GAMES");
+    spew("$zipd/README.txt", ("GR-DOS\n$section$notices_out") =~ s/\n/\r\n/gr);
+  };
+  $pack->();
+  ($rc, $o) = dist16($dir, 'check-dist', $zipd, "$dir/dest");
+  ok($rc == 0 && $o =~ m{GAMES with gr-dos/zork123 v0\.02 \(7 files\)}, 'check-dist: the ZIP has GAMES, and README.txt the game and its notices') or diag($o);
+  spew("$zipd/GAMES/ZORK123/EXTRA.TXT", "x\r\n");
+  ($rc, $o) = dist16($dir, 'check-dist', $zipd, "$dir/dest");
+  ok($rc == 2 && $o =~ m{GAMES/ZORK123/EXTRA\.TXT is not a game file dist16/lock pins}, 'check-dist: a file in GAMES the lock does not pin fails');
+  $pack->();
+  spew("$zipd/GAMES/ZORK123/ZORK1.Z3", 'changed');
+  ($rc, $o) = dist16($dir, 'check-dist', $zipd, "$dir/dest");
+  ok($rc == 2 && $o =~ m{GAMES/ZORK123/ZORK1\.Z3 is not the file of gr-dos/zork123 v0\.02}, 'check-dist: a changed game file fails');
+  $pack->();
+  unlink "$zipd/GAMES/ZORK2.BAT";
+  ($rc, $o) = dist16($dir, 'check-dist', $zipd, "$dir/dest");
+  ok($rc == 2 && $o =~ m{GAMES/ZORK2\.BAT is not the file}, 'check-dist: a missing launcher fails');
+  $pack->();
+  spew("$zipd/README.txt", ("GR-DOS\n$section") =~ s/\n/\r\n/gr);
+  ($rc, $o) = dist16($dir, 'check-dist', $zipd, "$dir/dest");
+  ok($rc == 2 && $o =~ m{does not have the notice GAMES\\ZORK123\\LICENSE\.TXT of gr-dos/zork123 in full}, 'check-dist: a README.txt without the notices fails');
+  my $cf = "$dir/cf";
+  make_path($cf);
+  system('cp', "$dir/dest/$_", "$cf/") for 'MD5SUM.EXE', 'Z16.EXE', 'games.txt';
+  system('cp', '-R', "$dir/dest/GAMES", "$cf/GAMES");
+  ($rc, $o) = dist16($dir, 'check-dist', $cf, "$dir/dest");
+  ok($rc == 0, 'check-dist: a CF install has GAMES and games.txt') or diag($o);
+  unlink "$cf/games.txt";
+  ($rc, $o) = dist16($dir, 'check-dist', $cf, "$dir/dest");
+  ok($rc == 2 && $o =~ /games\.txt is not the games' manifest/, 'check-dist: a CF install without games.txt fails');
+
+  # The lock is checked against the config, and as a package.
+  my $lock = slurp("$dir/lock");
+  my %bad = (
+    'a game the config does not name' => [ $lock, $base_config, qr{the game gr-dos/zork123 is not one \S+ names} ],
+    'no game the config names' => [ $lock =~ s/^(game|file|game-notice) .*\n//mgr, $config, qr{has the game gr-dos/zork123, but the lock does not} ],
+    'another archive than the config names' => [ $lock, $config =~ s/asset=zork123-0\.02\.zip/asset=other.zip/r, qr{has the asset zork123-0\.02\.zip, but \S+ names other\.zip} ],
+    'another release than the config pins' => [ $lock, $config =~ s/tag=v0\.02/tag=v0.03/r, qr{is at v0\.02, but \S+ pins v0\.03} ],
+    'other notices than the config\'s' => [ $lock, $config =~ s/^game-notice .*PROVENAN.*\n//mr, qr{has other notices than} ],
+    'a file line after a notice' => [ $lock =~ s/^(game-notice [^\n]*\n)(.*)\z/$2$1/msr =~ s/^(file gr-dos\/zork123 ZORK2\.BAT [^\n]*\n)(.*)\z/$2$1/msr,
+      $config, qr{a file line out of place} ],
+    'a program after the games' => [ $lock . "program gr-dos/x16 v0.01 " . ('a' x 40) . " x.exe X.EXE 1 " . ('b' x 64) . " MIT LICENSE " . ('c' x 64) . "\n",
+      $config, qr{a program line after the games} ],
+    'a path that is not DOS 8.3' => [ $lock =~ s{ ZORK123/ZORK1\.Z3 }{ ZORK123/zork1.z3 }r, $config, qr{malformed file line} ],
+    'a notice that is not one of its files' => [ $lock =~ s{^game-notice gr-dos/zork123 ZORK123/PROVENAN\.TXT}{game-notice gr-dos/zork123 ZORK123/NONE.TXT}mr,
+      $config =~ s{ZORK123/PROVENAN\.TXT}{ZORK123/NONE.TXT}r, qr{the notice ZORK123/NONE\.TXT is not a file of} ],
+    'an interpreter older than requires=' => [ $lock, $config =~ s/z16\@v0\.02/z16\@v0.03/r, qr{requires gr-dos/z16 v0\.03 or later, but dist16/lock ships v0\.02} ],
+    'no interpreter' => [ $lock =~ s/^program gr-dos\/z16 .*\n//mr, $config, qr{requires gr-dos/z16 v0\.02 or later, which is not a program dist16/lock ships} ],
+    'no launcher' => [ $lock =~ s/^file gr-dos\/zork123 ZORK[12]\.BAT .*\n//mgr, $config, qr{has no launcher} ],
+  );
+  for my $what (sort keys %bad) {
+    my($l, $cfg, $re) = $bad{$what}->@*;
+    spew("$dir/lock", $l);
+    spew("$dir/config", $cfg);
+    ($rc, $o) = dist16($dir, 'list');
+    ok($rc == 2 && $o =~ $re, "the lock is refused: $what") or diag($o);
+  }
+  spew("$dir/config", $config);
+  spew("$dir/lock", $lock =~ s/^(file gr-dos\/zork123 ZORK123\/ZORK1\.Z3 \d+ )\S+/$1 . ('e' x 64)/mer);
+  ($rc, $o) = dist16($dir, 'fetch', "$dir/dest4");
+  ok($rc == 2 && $o =~ /zork123-0\.02\.zip does not unpack to the files dist16\/lock pins/, 'fetch refuses an archive that does not unpack to the lock\'s files')
+    or diag($o);
+  spew("$dir/lock", $lock);
+
+  # Archives, releases and configs that are refused. A game is named in
+  # the config, so resolve fails, and writes no lock, rather than leave
+  # it out.
+  my $refused = sub ($what, $re, %f) {
+    my $zip = exists $f{zip} ? $f{zip} : $pkgzip;
+    my @games = ($f{game} // $game->('zork123', $zip, ($f{release} // {})->%*), ($f{more} // [])->@*);
+    my $d = github(config => $f{config} // $config, owners => { 'gr-dos' => [ prog('md5sum16'), $f{z16} // $z16, @games ] });
+    spew("$d/lock", "old\n");
+    my($rc, $o) = dist16($d, ($f{args} // [])->@*, 'resolve');
+    ok($rc == 2 && $o =~ $re && slurp("$d/lock") eq "old\n", "games: resolve refuses $what, and keeps the lock") or diag($o);
+  };
+  my $raw = sub (@e) { rawzip(map { ref $_ ? $_ : [ $_, $pkg{$_} // '' ] } @e) };
+  my @good = sort keys %pkg;
+  $refused->('a path out of the games directory (..)', qr{\.\./EVIL\.BAT has an empty, \. or \.\. part}, zip => $raw->(@good, [ '../EVIL.BAT', "x\r\n" ]));
+  $refused->('an absolute path', qr{/ZORK3\.BAT is an absolute path}, zip => $raw->(@good, [ '/ZORK3.BAT', "x\r\n" ]));
+  $refused->('a backslash', qr{has a backslash in its name}, zip => $raw->(@good, [ 'ZORK123\\X.Z3', 'x' ]));
+  $refused->('a drive', qr{C:X\.BAT names a drive}, zip => $raw->(@good, [ 'C:X.BAT', "x\r\n" ]));
+  $refused->('a symbolic link', qr{ZORK123/LINK\.Z3 is a symbolic link}, zip => $raw->(@good, [ 'ZORK123/LINK.Z3', 'ZORK1.Z3', mode => 0120777 ]));
+  $refused->('a device file', qr{ZORK123/FIFO is not a regular file or directory}, zip => $raw->(@good, [ 'ZORK123/FIFO', '', mode => 0010644 ]));
+  $refused->('a volume label', qr{LABEL is a volume label}, zip => $raw->(@good, [ 'LABEL', '', host => 0, dosattr => 0x08 ]));
+  $refused->('an encrypted entry', qr{is encrypted}, zip => $raw->(@good, [ 'ZORK123/SECRET.Z3', 'x', flags => 1 ]));
+  $refused->('an unsupported compression method', qr{unsupported compression method 12}, zip => $raw->(@good, [ 'ZORK123/BZ.Z3', 'x', method => 12 ]));
+  # Local headers that disagree with the central directory (review F2).
+  my $one = [ 'ZORK123/ONE.Z3', "story\x00" x 64 ];
+  $refused->('a data descriptor', qr{ZORK123/ONE\.Z3 has a data descriptor}, zip => $raw->(@good, [ @$one, flags => 8 ]));
+  $refused->('local flags not the central directory\'s', qr{ONE\.Z3: its local header has other flags}, zip => $raw->(@good, [ @$one, lflags => 2 ]));
+  $refused->('a local method not the central directory\'s', qr{ONE\.Z3: its local header has another compression method},
+    zip => $raw->(@good, [ @$one, deflate => 1, lmethod => 0 ]));
+  $refused->('a local CRC not the central directory\'s', qr{ONE\.Z3: its local header has another CRC}, zip => $raw->(@good, [ @$one, lcrc => 7 ]));
+  $refused->('a local compressed size not the central directory\'s', qr{ONE\.Z3: its local header has other sizes},
+    zip => $raw->(@good, [ @$one, deflate => 1, lcsize => 3 ]));
+  $refused->('a local size not the central directory\'s', qr{ONE\.Z3: its local header has other sizes}, zip => $raw->(@good, [ @$one, lusize => 1 ]));
+  $refused->('a stored entry whose sizes differ', qr{ONE\.Z3 is stored, but its sizes differ}, zip => $raw->(@good, [ @$one, usize => 5 ]));
+  $refused->('a central directory shorter than the end record says', qr{not right before its end record},
+    zip => $raw->({ cd_size => 46 }, @good));
+  $refused->('a central directory with more than its entries', qr{longer than its entries},
+    zip => $raw->({ cd_pad => 'PK' . ("\0" x 44) }, @good));
+  $refused->('data after the end record', qr{has data after its end record}, zip => $raw->({ trailing => 'junk' }, @good));
+  # What a package may unpack to (review F3): checked as declared, and
+  # while inflating, so a stream cannot inflate past its declared size.
+  $refused->('a file declared larger than a game\'s may be', qr{ONE\.Z3 is 20000000 bytes, more than a game's file may be \(16777216},
+    zip => $raw->(@good, [ @$one, deflate => 1, usize => 20_000_000 ]));
+  $refused->('files declared larger in all than a game may be', qr{unpacks to \d+ bytes, more than a game may \(33554432, --game-max-total\)},
+    zip => $raw->(@good, map { [ "ZORK123/BIG$_.Z3", 'x', deflate => 1, usize => 15_000_000 ] } 1 .. 3));
+  $refused->('a stream that inflates past its declared size', qr{ZORK123/BOMB\.Z3 is damaged \(it inflates to more than its 1000 bytes\)},
+    zip => $raw->(@good, [ 'ZORK123/BOMB.Z3', "\x00" x 4_000_000, deflate => 1, usize => 1000 ]));
+  $refused->('a file over --game-max-file', qr{: \S+ is \d+ bytes, more than a game's file may be \(4, --game-max-file\)},
+    args => [ '--game-max-file', 4 ]);
+  $refused->('a package over --game-max-total', qr{more than a game may \(100, --game-max-total\)}, args => [ '--game-max-total', 100 ]);
+  $refused->('a damaged entry (CRC)', qr{ZORK123/BAD\.Z3 is damaged: CRC mismatch}, zip => $raw->(@good, [ 'ZORK123/BAD.Z3', 'x', crc => 1 ]));
+  $refused->('an entry twice', qr{ZORK123/ZORK1\.Z3 appears twice}, zip => $raw->(@good, 'ZORK123/ZORK1.Z3'));
+  $refused->('a lower case name', qr{zork3\.bat is not a DOS 8\.3 name in capitals}, zip => $raw->(@good, [ 'zork3.bat', "x\r\n" ]));
+  $refused->('two names that are one to DOS', qr{not a DOS 8\.3 name in capitals|the same name to DOS},
+    zip => $raw->(@good, [ 'ZORK123/Zork1.z3', 'x' ]));
+  $refused->('a long name', qr{LONGNAMES\.BAT is not a DOS 8\.3 name}, zip => $raw->(@good, [ 'LONGNAMES.BAT', "x\r\n" ]));
+  $refused->('a device\'s name', qr{ZORK123/AUX\.TXT: AUX\.TXT is not a DOS 8\.3 name in capitals, or is a device's}, zip => $raw->(@good, [ 'ZORK123/AUX.TXT', 'x' ]));
+  $refused->('a file that is also a directory', qr{ZORK123/ZORK1\.Z3 is both a file and a directory}, zip => $raw->(@good, [ 'ZORK123/ZORK1.Z3/X', 'x' ]));
+  $refused->('an empty directory', qr{the directory ZORK123/EMPTY holds no file}, zip => $raw->(@good, [ 'ZORK123/EMPTY/', '' ]));
+  my $deep = join '/', ('DIRNAME8') x 7;
+  $refused->('a path longer than DOS takes', qr{longer than DOS's 64 characters}, zip => $raw->(@good, [ "ZORK123/$deep/X.Z3", 'x' ]));
+  $refused->('a file at the root that is not a launcher', qr{README\.TXT is at the package's root, where only launchers}, zip => $raw->(@good, [ 'README.TXT', "x\r\n" ]));
+  $refused->('no launcher', qr{has no launcher}, zip => $raw->(grep { m{/} } @good));
+  $refused->('no directory of the game\'s files', qr{has no directory of the game's files}, zip => $raw->('ZORK1.BAT'));
+  $refused->('a launcher with Unix line ends', qr{the launcher ZORK3\.BAT does not have DOS line ends}, zip => $raw->(@good, [ 'ZORK3.BAT', "CD ZORK123\nZ16 ZORK3.Z3\n" ]));
+  $refused->('an archive that is not a ZIP', qr{is not a zip archive}, zip => 'not a zip');
+  $refused->('a checksum file that does not match', qr{checksum mismatch: zork123-0\.02\.zip\.sha256 says 0{64}},
+    release => { assets => { 'zork123-0.02.zip' => $pkgzip, 'zork123-0.02.zip.sha256' => ('0' x 64) . "  zork123-0.02.zip\n" } });
+  $refused->('a checksum file of another file', qr{is the checksum of other\.zip},
+    release => { assets => { 'zork123-0.02.zip' => $pkgzip, 'zork123-0.02.zip.sha256' => sha256_hex($pkgzip) . "  other.zip\n" } });
+  $refused->('no checksum asset', qr{has no checksum asset zork123-0\.02\.zip\.sha256}, release => { assets => { 'zork123-0.02.zip' => $pkgzip } });
+  $refused->('no archive asset', qr{has no asset zork123-0\.02\.zip}, release => { assets => { 'other.zip' => $pkgzip } });
+  $refused->('a license file that is not the repository\'s', qr{ZORK123/ZORK123\.LIC is not the repository's license},
+    zip => zip(%pkg, 'ZORK123/ZORK123.LIC' => "another license\r\n"));
+  $refused->('a notice the archive does not have', qr{has no ZORK123/PROVENAN\.TXT, which game-notice}, zip => $raw->(grep { !/PROVENAN/ } @good));
+  $refused->('a license that is not permissive', qr{license GPL-2\.0 is not one dist16/config allows \(a game's must be a permissive license\)},
+    release => { license => 'GPL-2.0' });
+  $refused->('a release that does not exist', qr{game gr-dos/zork123 \(\S+\): no release v0\.02}, release => { tag => 'v0.01' });
+  $refused->('no interpreter', qr{requires gr-dos/z16 v0\.02 or later, which is not a program}, z16 => prog('cat16'));
+  $refused->('an interpreter too old', qr{requires gr-dos/z16 v0\.02 or later, but dist16/lock ships v0\.01},
+    z16 => { name => 'z16', releases => [ { tag => 'v0.01', latest => 1, license => 'MIT', assets => { 'z16.exe' => mz(600, 'z16') } } ] });
+  $refused->('two games with one directory', qr{GAMES\\ZORK123 is also gr-dos/(zork123|zork456)'s},
+    config => $config . "game gr-dos/zork456 asset=zork456-0.02.zip license-file=ZORK123/ZORK123.LIC\n"
+      . "game-notice gr-dos/zork456 ZORK123/ZORK123.LIC its license\n",
+    more => [ $game->('zork456', $raw->('ZORK123/ZORK1.Z3', [ 'ZORK123/ZORK123.LIC', license_text('gr-dos/zork456', 'MIT') ], [ 'ZORK4.BAT', "x\r\n" ])) ]);
+  $refused->('a launcher with the name of GR-DOS\'s command', qr{the launcher MORE\.BAT has the name of MORE\.COM},
+    zip => $raw->(@good, [ 'MORE.BAT', "x\r\n" ]));
+  $refused->('a launcher with the name of a program', qr{the launcher MD5SUM\.BAT has the name of gr-dos/md5sum16's MD5SUM\.EXE},
+    zip => $raw->(@good, [ 'MD5SUM.BAT', "x\r\n" ]));
+
+  # Errors in the config.
+  my %cfg = (
+    "game gr-dos/zork123\n" => qr{game OWNER/NAME \[tag=TAG\] asset=FILE\.zip},
+    "game gr-dos/zork123 asset=zork123.tar.gz\n" => qr{a game's asset= is the release's \.zip archive},
+    "game gr-dos/zork123 asset=z.zip frob=1\n" => qr{unknown game option frob=1},
+    "game gr-dos/zork123 asset=z.zip requires=gr-dos/z16\n" => qr{requires= is OWNER/NAME\@TAG},
+    "game gr-dos/zork123 asset=z.zip license-file=../LICENSE\n" => qr{\.\./LICENSE is not a DOS path in the package},
+    "game gr-dos/zork123 asset=z.zip checksum=z.zip license-file=Z/Z.LIC\n" => qr{checksum= names the archive},
+    "game gr-dos/zork123 asset=z.zip\n" => qr{gr-dos/zork123: license-file= is required},
+    "game gr-dos/zork123 asset=z.zip license-file=Z/Z.LIC\ngame-notice gr-dos/zork123 Z/OTHER.TXT a notice\n"
+      => qr{gr-dos/zork123's license-file= Z/Z\.LIC is not one of its game-notice lines},
+    "game gr-dos/zork123 asset=z.zip license-file=Z/Z.LIC\ngame gr-dos/zork123 asset=z.zip\n" => qr{gr-dos/zork123 is a game twice},
+    "game-notice gr-dos/zork123 ZORK123/LICENSE.TXT the license\n" => qr{gr-dos/zork123 is not a game},
+    "game gr-dos/zork123 asset=z.zip license-file=Z/Z.LIC\ngame-notice gr-dos/zork123 ZORK123/LICENSE.TXT\n" => qr{what the notice is is required},
+    "game gr-dos/zork123 asset=z.zip license-file=Z/Z.LIC\ngame-notice gr-dos/zork123 zork123/license.txt the license\n" => qr{is not a DOS path in the package},
+    "game gr-dos/z16 asset=z.zip license-file=Z/Z.LIC\ngame-notice gr-dos/z16 Z/Z.LIC its license\ninclude gr-dos/z16\n" => qr{is both a game and a program},
+  );
+  for my $c (sort keys %cfg) {
+    spew("$dir/config", "$base_config$c");
+    ($rc, $o) = dist16($dir, 'list');
+    ok(scalar($rc == 2 && $o =~ $cfg{$c}), "a config error: @{[ $c =~ s/\n/; /gr ]}") or diag($o);
   }
   spew("$dir/config", $config);
 }

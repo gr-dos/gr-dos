@@ -21,7 +21,9 @@ carry the DOS programs of the [gr-dos](https://github.com/gr-dos) organization's
 `*16` repositories, such as LESS, DIFF and TAR, and
 [SPROCKET](https://github.com/plicease/sprocket), for serial file transfer
 and disk imaging. They are found on GitHub
-and pinned in `dist16/lock` ([`docs/dist16.md`](docs/dist16.md)). Apart from the GR-DOS branding of the
+and pinned in `dist16/lock` ([`docs/dist16.md`](docs/dist16.md)), and games in
+`GAMES`, `C:\GAMES` on a CF install: Infocom's original Zork I, II and III,
+played with z16, saving to `D:\SAVES` ([`docs/games.md`](docs/games.md)). Apart from the GR-DOS branding of the
 banner, `VER` and FDISK's menu (`patches/branding`), and the kernel's GR-DOS
 identification call (`patches/kernel`, [`docs/grver.md`](docs/grver.md)), the kernel's
 file name, GRDOS.SYS, in the boot sector, SYS, FORMAT and BACKUP (`patches/kernel`), and GR-DOS's fixes to
@@ -218,6 +220,9 @@ gr-dos-VERSION/
 │   │                 source license: where its source is, and its license
 │   └── AUTOEXEC.BAT
 ├── SOURCE/           only then: each such program's source archives
+├── GAMES/            the game packages dist16/lock pins (docs/games.md):
+│   ├── ZORK1.BAT, ZORK2.BAT, ZORK3.BAT   launchers
+│   └── ZORK123/      the Zork story files, with their licenses and provenance
 ├── BUILDINFO         the commit and tool versions
 ├── SHA256SUMS        checksums of the files in the ZIP
 └── LOGS/
@@ -282,6 +287,9 @@ debugging, the unpacked tree, the logs and the QEMU output of each test
 - [`docs/dist16.md`](docs/dist16.md): the `*16` programs, how they are
   found, pinned and checked, how to add or exclude one, and how a program
   under the GPL ships with its source.
+- [`docs/games.md`](docs/games.md): the games, in `GAMES` and `C:\GAMES`:
+  the package contract, saves in `GRSAVE`, and how a game is pinned,
+  checked and shipped.
 - [`docs/run-dosbox.md`](docs/run-dosbox.md): `make run-dosbox`, the
   commands DOSBox-X runs itself, and what works there; and `make
   run-dosbox-cf` and the floppy targets, which boot GR-DOS.
