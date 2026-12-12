@@ -15,7 +15,7 @@ use List::Util qw( sum0 );
 use POSIX qw( ceil strftime );
 use Time::Local qw( timegm );
 use lib dirname(realpath(__FILE__)) . '/lib';
-use GRDOS::Games qw( read_games_manifest );
+use GRDOS::Games qw( read_package_manifest );
 
 # ABSTRACT: Install GR-DOS on a CF card or hard disk image: provision once, then update only C:
 
@@ -73,7 +73,10 @@ C<SET GRSAVE=D:\SAVES>, calling F<D:\AUTOEXEC.BAT>) and F<GRDOS.ID>; the
 other files go in F<C:\DOS>.  If the distribution has F<games.txt>, a
 manifest of the game packages' files under F<GAMES> (issue #133), they go
 in F<C:\GAMES>, in the directories they name; games save in
-F<D:\SAVES>, which updates never touch.
+F<D:\SAVES>, which updates never touch.  If it has F<lang.txt>, the
+language packages' files under F<LANG> (issue #140), they go in
+F<C:\LANG>, each one's directory beside the script that puts it on the
+PATH; neither is on the PATH that F<AUTOEXEC.BAT> sets.
 C: is labelled C<GRDOS-x_yy> for the distribution's F<VERSION> x.yy, in
 the boot sector and in the root's last entry; a version that does not
 give such a label of at most 11 characters is refused.
@@ -177,6 +180,7 @@ sub load_dist ($dir) {
   ($d{version}) = slurp("$dir/VERSION") =~ /^(\S+)/ or fail "$dir/VERSION: empty";
   $d{label} = volume_label($d{version}, "$dir/VERSION");
   $d{games} = load_games($dir);
+  $d{langs} = load_games($dir, 'LANG', 'lang.txt');
   return \%d;
 }
 
@@ -185,15 +189,17 @@ sub load_dist ($dir) {
 # by their paths (GAMES/ZORK1.BAT, GAMES/ZORK123/ZORK1.Z3), each checked, its paths as GRDOS::Games
 # (scripts/lib) takes them.
 # They are C:\GAMES's tree: [ entries ], with a directory's in children,
-# in the manifest's order; or undef with no games.txt.
-sub load_games ($dir) {
-  return undef unless -e "$dir/games.txt";
-  my $lines = eval { read_games_manifest("$dir/games.txt") } // fail($@ =~ s/\n\z//r);
+# in the manifest's order; or undef with no games.txt. The language
+# packages (issue #140, docs/lang.md), C:\LANG's tree, are read the same
+# way, from lang.txt, of the files under LANG.
+sub load_games ($dir, $root = 'GAMES', $manifest = 'games.txt') {
+  return undef unless -e "$dir/$manifest";
+  my $lines = eval { read_package_manifest("$dir/$manifest", $root) } // fail($@ =~ s/\n\z//r);
   my(@top, %dirs);
   for my $g (@$lines) {
     my $path = $g->{path};
     my $data = slurp("$dir/$path");
-    length $data == $g->{size} && sha256_hex($data) eq $g->{sha256} or fail "$dir/$path: does not match games.txt";
+    length $data == $g->{size} && sha256_hex($data) eq $g->{sha256} or fail "$dir/$path: does not match $manifest";
     my $attr = 0;
     $attr |= $attr_bit{$_} for grep { $_ ne '-' } split //, $g->{attrs};
     my($y, $mo, $da, $h, $mi, $s) = $g->{stamp}->@*;
@@ -519,7 +525,8 @@ sub system_files ($dist, $l, $disk_id, $now) {
   my @f = $dist->{files}->@*;
   return ((grep { $in_root{$_->{name}} } @f), @gen,
     { name => 'DOS', attr => 0x10, mtime => $now, children => [grep { !$in_root{$_->{name}} } @f] },
-    ($dist->{games} ? { name => 'GAMES', attr => 0x10, mtime => $now, children => $dist->{games} } : ()));
+    ($dist->{games} ? { name => 'GAMES', attr => 0x10, mtime => $now, children => $dist->{games} } : ()),
+    ($dist->{langs} ? { name => 'LANG', attr => 0x10, mtime => $now, children => $dist->{langs} } : ()));
 }
 
 sub system_image ($dist, $l, $disk_id, $now) {

@@ -56,8 +56,8 @@ license-override gr-dos/tcl16 TCL LICENSE sha256=b9ee1e757486a359ba286d22c007f05
 
 # And those that also require the program's complete corresponding source
 # to be available (issue #56): GPL-2.0-or-later for gr-dos/patch16, GNU
-# patch 2.2, and GPL-1.0-or-later for gr-dos/perl16's Perl 3 when it has a
-# release. A program under one ships only with a dist16.source manifest
+# patch 2.2, and GPL-1.0-or-later for gr-dos/perl16's Perl 3, a language
+# package (below). A program under one ships only with a dist16.source manifest
 # naming its source archive, build instructions and the source of each
 # library linked into it (docs/dist16.md); its source goes in the release
 # ZIP's SOURCE, and C:\DOS\SOURCES.TXT says where to get it. GR-DOS is an
@@ -82,3 +82,29 @@ game gr-dos/zork123 tag=v0.02 asset=zork123-0.02.zip checksum=zork123-0.02.zip.s
 game-notice gr-dos/zork123 ZORK123/LICENSE.TXT Microsoft's MIT license, for the story files
 game-notice gr-dos/zork123 ZORK123/ZORK123.LIC zork123's MIT license, for the launchers and the packaging
 game-notice gr-dos/zork123 ZORK123/PROVENAN.TXT where each story file comes from: repository, commit, path and SHA-256
+
+# Language packages (issue #140, docs/lang.md): named here one by one,
+# never discovered as programs, each a release's ZIP holding one
+# directory, dir=, which unpacks into LANG (the release ZIP's, and C:\LANG
+# on a CF install) as it is. GR-DOS adds LANG\DIR.BAT beside it, from
+# dist16/activate.bat, which puts C:\LANG\DIR on the session's PATH; LANG
+# is on no floppy, star16 disk or PATH, and nothing runs the script at
+# boot. exe= is the program, and needs= what else must be there for it to
+# work, which the script checks. Under a source-license, source= is the
+# release's archive of its complete source and build= how to build it, in
+# that archive; the source goes in the release ZIP's SOURCE\DIR.
+#
+# gr-dos/perl16: Perl 3.044, PERL.EXE with Perl's library in LIB. Its
+# COPYING is the GPL, version 1, which GitHub's license detector does not
+# recognize (NOASSERTION): its README.TXT and PERL.TXT give "version 1, or
+# (at your option) any later version", so it is taken as GPL-1.0-or-later
+# while COPYING, at the commit of v0.01, is these exact bytes. Its source
+# archive holds Perl's, perl16's, libc16's and libkitchen16's source, all
+# that is linked into PERL.EXE, so no depends are needed. LIBC16.TXT and
+# LIBK16.TXT are those libraries' MIT licenses.
+lang gr-dos/perl16 tag=v0.01 asset=perl16-0.01-dos.zip checksum=perl16-0.01-dos.zip.sha256 dir=PERL16 exe=PERL.EXE needs=LIB license-file=PERL16/COPYING source=perl16-0.01-src.zip source-checksum=perl16-0.01-src.zip.sha256 build=README.md
+license-override gr-dos/perl16 GPL-1.0-or-later COPYING sha256=b3b511d19c75500f83604bcb37582d3c28d505dc3484cfd8d4dff801b2cf3e55
+lang-notice gr-dos/perl16 PERL16/COPYING the GNU General Public License, version 1, Perl's license
+lang-notice gr-dos/perl16 PERL16/PERL.TXT Perl 3.044's README, with its copyright and license
+lang-notice gr-dos/perl16 PERL16/LIBC16.TXT libc16's MIT license, for its parts in PERL.EXE
+lang-notice gr-dos/perl16 PERL16/LIBK16.TXT libkitchen16's MIT license, for its parts in PERL.EXE

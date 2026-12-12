@@ -157,7 +157,14 @@ following, in this order:
    distribution lists them in its own manifest, `games.txt`, by path
    (`GAMES/ZORK123/ZORK1.Z3`), and each is checked against its SHA-256 like
    the other files. A distribution without `games.txt` has no `GAMES`.
-8. The volume label, `GRDOS-x_yy` for GR-DOS x.yy, from the
+8. The directory `LANG`, with the language packages `dist16/lock` pins
+   ([lang.md](lang.md)): `PERL16.BAT`, which puts Perl on the `PATH`
+   when it is run, and the directory `PERL16`, as gr-dos/perl16's
+   release has it. The distribution lists them in `lang.txt`, by path,
+   checked like `games.txt`'s. Neither `C:\GAMES` nor `C:\LANG` is on the
+   `PATH` the generated `AUTOEXEC.BAT` sets. A distribution without
+   `lang.txt` has no `LANG`.
+9. The volume label, `GRDOS-x_yy` for GR-DOS x.yy, from the
    distribution's `VERSION`: `GRDOS-0_05` for 0.05. A period is not a
    character of a DOS volume label, so an underscore takes its place.
    `VOL C:` and `DIR C:\` show it.
@@ -187,8 +194,10 @@ or changes them, and both are optional.
   takes effect at the next boot. If there is no `D:\CONFIG.SYS`, the line
   does nothing and nothing is shown.
 
-C:, `C:\GAMES` with it, is the distribution's, and each update replaces
-it: the games there are always the release's. The games' saves go in
+C:, `C:\GAMES` and `C:\LANG` with it, is the distribution's, and each
+update replaces it: the games and languages there are always the
+release's. Keep your own languages and scripts on D: too
+([lang.md](lang.md#installing)). The games' saves go in
 `D:\SAVES` (`GRSAVE`), which no update touches, so they carry over to the
 next release. Keep games you add yourself on D: too, with their saves
 ([games.md](games.md#your-own-games)). `D:\AUTOEXEC.BAT` may set another
@@ -371,7 +380,10 @@ Read from the MS-DOS 4.00 source, and followed by `deploy-cf`:
     Zork II from a copy of it in `D:\MOVED`, each saving in
     `D:\SAVES\ZORK123` and returning to its games directory
     ([games.md](games.md#tests)); the saves must then be on D:, and D:
-    clean.
+    clean. `C:\LANG` must hold every file of `lang.txt`, and
+    `D:\AUTOEXEC.BAT` activates perl16 and runs it, and checks that
+    `PERL16.BAT` refuses what it must, `PATH` unchanged
+    ([lang.md](lang.md#tests)).
   - Put a `D:\CONFIG.SYS` with `BREAK=ON`, and hash again. Put a stray
     file on C:, then `update` with a distribution in which a file is
     renamed and another removed, whose `VERSION` is 9.99, and whose

@@ -35,7 +35,10 @@ source and a linked library's, resolved, locked, fetched, staged and packaged, a
 its source can be missing, unverifiable or mislabeled; and a license
 override (issue #83), verified by SHA-256, and each way it is refused;
 and a license asset (issue #37), a release's license notice for its
-program, pinned, staged as STEM.LIC and checked in the distribution.
+program, pinned, staged as STEM.LIC and checked in the distribution;
+game packages (issue #133); and language packages (issue #140), under a
+license-override of the GPL with their source, staged in LANG with their
+generated activation scripts, and each way one is refused.
 
 =cut
 
@@ -1302,6 +1305,285 @@ sub prog ($name, %r) {
     "game gr-dos/zork123 asset=z.zip license-file=Z/Z.LIC\ngame-notice gr-dos/zork123 ZORK123/LICENSE.TXT\n" => qr{what the notice is is required},
     "game gr-dos/zork123 asset=z.zip license-file=Z/Z.LIC\ngame-notice gr-dos/zork123 zork123/license.txt the license\n" => qr{is not a DOS path in the package},
     "game gr-dos/z16 asset=z.zip license-file=Z/Z.LIC\ngame-notice gr-dos/z16 Z/Z.LIC its license\ninclude gr-dos/z16\n" => qr{is both a game and a program},
+  );
+  for my $c (sort keys %cfg) {
+    spew("$dir/config", "$base_config$c");
+    ($rc, $o) = dist16($dir, 'list');
+    ok(scalar($rc == 2 && $o =~ $cfg{$c}), "a config error: @{[ $c =~ s/\n/; /gr ]}") or diag($o);
+  }
+  spew("$dir/config", $config);
+}
+
+# 15. Language packages (issue #140): a release's ZIP of one directory,
+# named in the config, never discovered as a program, under a GPL that
+# GitHub does not recognize, taken by a license-override, with its source
+# archive; resolved, locked, fetched (offline too) into LANG with its
+# activation script, LANG\PERL16.BAT, and a manifest for the CF install,
+# its source in SOURCE\PERL16 and SOURCES.TXT, described in README.txt and
+# checked by check-dist; and each package, release, lock and config that
+# is refused.
+{
+  my $dos = sub (@lines) { join '', map { "$_\r\n" } @lines };
+  # GitHub finds no license it knows in COPYING (NOASSERTION): its text,
+  # as the fake GitHub has it at the commit.
+  my $gpl = license_text('gr-dos/perl16', 'NOASSERTION');
+  my %pkg = ('PERL16/PERL.EXE' => mz(800, 'perl'), 'PERL16/LIB/ABBREV.PL' => $dos->('sub abbrev {}', '1;'),
+    'PERL16/LIB/CTIME.PL' => $dos->('sub ctime {}', '1;'), 'PERL16/COPYING' => $gpl =~ s/\n/\r\n/gr,
+    'PERL16/README.TXT' => $dos->('perl16 0.01'), 'PERL16/LIBC16.TXT' => $dos->('MIT License', 'libc16'));
+  my $pkgzip = zip(%pkg);
+  my %src = ('perl16-0.01/COPYING' => $gpl, 'perl16-0.01/README.md' => "# perl16\n\nmake\n", 'perl16-0.01/perl.c' => "int main;\n");
+  my $srczip = zip(%src);
+  my $sum = sub ($name, $data) { ("$name.sha256" => sha256_hex($data) . "  $name\n") };
+  my $assets = sub (%a) { { 'perl16-0.01-dos.zip' => $pkgzip, $sum->('perl16-0.01-dos.zip', $pkgzip),
+    'perl16-0.01-src.zip' => $srczip, $sum->('perl16-0.01-src.zip', $srczip), %a } };
+  my $lang = sub (%r) { { name => 'perl16', releases => [ { tag => 'v0.01', latest => 1, license => 'NOASSERTION',
+    license_path => 'COPYING', assets => $assets->(), %r } ] } };
+  my $lline = 'lang gr-dos/perl16 tag=v0.01 asset=perl16-0.01-dos.zip checksum=perl16-0.01-dos.zip.sha256 dir=PERL16'
+    . ' exe=PERL.EXE needs=LIB license-file=PERL16/COPYING source=perl16-0.01-src.zip'
+    . " source-checksum=perl16-0.01-src.zip.sha256 build=README.md\n";
+  my $override = 'license-override gr-dos/perl16 GPL-1.0-or-later COPYING sha256=' . sha256_hex($gpl) . "\n";
+  my $notices = "lang-notice gr-dos/perl16 PERL16/COPYING the GPL, version 1\n"
+    . "lang-notice gr-dos/perl16 PERL16/LIBC16.TXT libc16's MIT license, for its parts in PERL.EXE\n";
+  my $config = $base_config . "source-license GPL-1.0-or-later\n" . $lline . $override . $notices;
+  my $dir = github(config => $config, owners => { 'gr-dos' => [ prog('md5sum16'), $lang->() ] });
+  my($rc, $o) = dist16($dir, 'resolve');
+  my $lines = lock_lines($dir);
+  ok($rc == 0, 'langs: resolve succeeds') or diag($o);
+  my $psha = sha256_hex($pkgzip);
+  ok(has($lines, qr{^lang gr-dos/perl16 v0\.01 [0-9a-f]{40} perl16-0\.01-dos\.zip \d+ \Q$psha\E GPL-1\.0-or-later COPYING \Q@{[ sha256_hex($gpl) ]}\E PERL16 PERL\.EXE$}),
+    'the lang is locked: its release, commit, archive, the override\'s license, its directory and program');
+  ok(has($lines, qr{^lang-source gr-dos/perl16 perl16-0\.01-src\.zip \d+ \Q@{[ sha256_hex($srczip) ]}\E README\.md$}),
+    'and its source archive, under the GPL');
+  my @files = map { /^file gr-dos\/perl16 (\S+) (\d+) ([0-9a-f]{64})$/ ? [$1, $2, $3] : () } @$lines;
+  ok(join(' ', map { $_->[0] } @files) eq join(' ', sort keys %pkg)
+    && !grep({ $_->[1] != length $pkg{$_->[0]} || $_->[2] ne sha256_hex($pkg{$_->[0]}) } @files),
+    'and each file it unpacks, with its size and SHA-256');
+  ok(has($lines, qr{^lang-notice gr-dos/perl16 PERL16/LIBC16\.TXT libc16's MIT license, for its parts in PERL\.EXE$}), 'and its notices');
+  ok(has($lines, qr{^skip gr-dos/perl16 excluded a language package \(dist16/config lang\), in LANG$})
+    && !has($lines, qr{^program gr-dos/perl16}), 'perl16 is not discovered as a program');
+  ok($lines->[-1] =~ /^lang-notice / && !grep({ /^(program|skip|game) / } @$lines[ (grep { $lines->[$_] =~ /^lang / } 0 .. $#$lines)[0] .. $#$lines ]),
+    'the langs come last');
+  ok($o =~ m{^lang +gr-dos/perl16 v0\.01 perl16-0\.01-dos\.zip, GPL-1\.0-or-later by license-override \(GitHub finds NOASSERTION; COPYING SHA-256 verified\), source perl16-0\.01-src\.zip, 6 files under LANG\\PERL16, PERL\.EXE, activated by LANG\\PERL16\.BAT}m,
+    'the report names the lang, its license and its source') or diag($o);
+  my $first = slurp("$dir/lock");
+  dist16($dir, 'resolve');
+  ok(slurp("$dir/lock") eq $first, 'langs: resolving again writes the same lock');
+  ($rc, $o) = dist16($dir, 'check');
+  ok($rc == 0, 'langs: check finds the lock up to date') or diag($o);
+
+  # In no program list, but its source is in SOURCES.TXT.
+  ($rc, $o) = dist16($dir, 'list');
+  ok($rc == 0 && $o eq "MD5SUM.EXE\nSOURCES.TXT\n", 'list: the programs and SOURCES.TXT, no lang file') or diag($o);
+  ($rc, $o) = dist16($dir, 'bin-list');
+  ok($rc == 0 && $o =~ /SOURCES\.TXT +where to get the source of LANG\\PERL16$/m && $o !~ /PERL\.EXE/, 'bin-list: SOURCES.TXT names the lang') or diag($o);
+  ($rc, $o) = dist16($dir, 'langs-list');
+  ok($rc == 0 && $o eq join('', map { "LANG/$_\n" } 'PERL16.BAT', sort keys %pkg), 'langs-list: the script and the files under LANG') or diag($o);
+
+  # fetch: LANG, as the archive has it, the script, the manifest, the
+  # license and the source.
+  ($rc, $o) = dist16($dir, 'fetch', "$dir/dest");
+  ok($rc == 0 && !grep({ (slurp("$dir/dest/LANG/$_") // '') ne $pkg{$_} } keys %pkg), 'fetch unpacks the lang into LANG, unchanged')
+    or diag($o);
+  my $bat = slurp("$dir/dest/LANG/PERL16.BAT") // '';
+  my @bl = split /\r\n/, $bat;
+  ok($bat =~ /\A\@ECHO OFF\r\n/ && $bat !~ /(?<!\r)\n/ && $bat =~ /\r\n\z/, 'and its activation script, LANG\PERL16.BAT, with DOS line ends');
+  ok($bat !~ /\@[A-Z]+\@/ && !grep({ length > 127 } @bl), 'with every placeholder filled, and no line too long for DOS');
+  ok(grep({ $_ eq 'IF NOT EXIST C:\LANG\PERL16\PERL.EXE GOTO MISSING' } @bl) && grep({ $_ eq 'IF NOT EXIST C:\LANG\PERL16\LIB\NUL GOTO MISSING' } @bl),
+    'which checks for exe= and the directory needs=') or diag($bat);
+  ok(grep({ $_ eq 'CALL C:\LANG\PERL16 GRLANG:SCAN %PATH%;:C:\LANG\PERL16' } @bl) && grep({ $_ eq 'SET PATH=%PATH%;C:\LANG\PERL16' } @bl)
+    && $bat =~ /at most 78\r\n/ && $bat =~ /^ECHO perl16 v0\.01 is on the PATH: C:\\LANG\\PERL16\r$/m,
+    'and adds C:\LANG\PERL16 to PATH, at most 78 characters long') or diag($bat);
+  my $lmanifest = slurp("$dir/dest/lang.txt") // '';
+  my @m = split /\n/, $lmanifest;
+  ok(@m == 1 + keys %pkg && !grep({ !m{^[0-9a-f]{64}  \d+  ---A  \d{4}-\d\d-\d\d \d\d:\d\d:\d\d  LANG/[A-Z0-9/.]+$} } @m)
+    && $m[0] =~ /^\Q@{[ sha256_hex($bat) ]}  @{[ length $bat ]}  ---A  \E\S+ \S+  LANG\/PERL16\.BAT$/,
+    'and lang.txt, the CF manifest of them, the script first') or diag($lmanifest);
+  ok(slurp("$dir/dest/licenses/lang-gr-dos-perl16.txt") eq $gpl, 'and the repository\'s license, in licenses');
+  ok((slurp("$dir/dest/source/PERL16/perl16-0.01-src.zip") // '') eq $srczip, 'and the source, in source/PERL16');
+  ok(!-e "$dir/dest/PERL.EXE" && !-e "$dir/dest/PERL16", 'and nothing of it beside the programs');
+  my $sources = slurp("$dir/dest/SOURCES.TXT") // '';
+  ok($sources =~ /^PERL16: gr-dos\/perl16 v0\.01, GPL-1\.0-or-later\r$/m && $sources =~ m{in the ZIP: SOURCE\\PERL16\\perl16-0\.01-src\.zip\r$}m
+    && index($sources, sha256_hex($srczip)) >= 0 && $sources =~ /^PERL16: gr-dos\/perl16 v0\.01 \(commit [0-9a-f]{40}\), GPL-1\.0-or-later\r$/m
+    && index($sources =~ s/\r//gr, $gpl) >= 0, 'SOURCES.TXT: where the source is, with the license in full') or diag($sources);
+  my(undef, $section) = dist16($dir, 'langs');
+  ok($section =~ /^Languages\n---------\n/ && $section =~ m{^gr-dos/perl16 v0\.01, GPL-1\.0-or-later$}m && index($section, $psha) >= 0
+    && $section =~ m{^  LANG\\PERL16\.BAT +puts LANG\\PERL16 on the PATH \(PATH of at most 78 characters\)$}m
+    && $section =~ m{^  LANG\\PERL16\\PERL\.EXE +the program$}m && $section =~ m{^  C:\\LANG\\PERL16$}m
+    && $section =~ m{^  source    \S+/perl16-0\.01-src\.zip, in SOURCE\\PERL16}m,
+    'langs: README.txt\'s section names the lang, its archive, script, program, notices and source') or diag($section);
+  my(undef, $sources_section) = dist16($dir, 'sources');
+  my(undef, $notices_out) = dist16($dir, 'notices', "$dir/dest");
+  ok($notices_out =~ m{^LANG\\PERL16\\COPYING: the GPL, version 1$}m && $notices_out =~ m{^LANG\\PERL16\\LIBC16\.TXT: }m
+    && index($notices_out, $gpl) >= 0, 'notices: each lang notice in full') or diag($notices_out);
+  remove_tree("$dir/dl", "$dir/raw");
+  ($rc, $o) = dist16($dir, 'fetch', "$dir/dest2");
+  ok($rc == 0 && slurp("$dir/dest2/lang.txt") eq $lmanifest && slurp("$dir/dest2/LANG/PERL16.BAT") eq $bat
+    && slurp("$dir/dest2/source/PERL16/perl16-0.01-src.zip") eq $srczip,
+    'offline, fetch reproduces LANG, lang.txt and the source from the cache') or diag($o);
+
+  # check-dist: the ZIP's LANG, SOURCE and README.txt, and the CF's LANG
+  # and lang.txt.
+  my $zipd = "$dir/zip";
+  my $pack = sub {
+    remove_tree($zipd);
+    make_path("$zipd/BIN");
+    system('cp', "$dir/dest/$_", "$zipd/BIN/") for 'MD5SUM.EXE', 'SOURCES.TXT';
+    system('cp', '-R', "$dir/dest/LANG", "$zipd/LANG");
+    system('cp', '-R', "$dir/dest/source", "$zipd/SOURCE");
+    spew("$zipd/README.txt", ("GR-DOS\n$sources_section$section$notices_out") =~ s/\n/\r\n/gr);
+  };
+  $pack->();
+  ($rc, $o) = dist16($dir, 'check-dist', $zipd, "$dir/dest");
+  ok($rc == 0 && $o =~ m{LANG with gr-dos/perl16 v0\.01 \(6 files, PERL16\.BAT\)} && $o =~ m{LANG\\PERL16 \(GPL-1\.0-or-later\) with source and license},
+    'check-dist: the ZIP has LANG and its source, and README.txt the lang and its notices') or diag($o);
+  spew("$zipd/LANG/PERL16/EXTRA.TXT", "x\r\n");
+  ($rc, $o) = dist16($dir, 'check-dist', $zipd, "$dir/dest");
+  ok($rc == 2 && $o =~ m{LANG/PERL16/EXTRA\.TXT is not a lang file dist16/lock pins}, 'check-dist: a file in LANG the lock does not pin fails');
+  $pack->();
+  spew("$zipd/LANG/PERL16.BAT", "\@ECHO OFF\r\nSET PATH=C:\\LANG\\PERL16\r\n");
+  ($rc, $o) = dist16($dir, 'check-dist', $zipd, "$dir/dest");
+  ok($rc == 2 && $o =~ m{LANG/PERL16\.BAT is not the activation script of gr-dos/perl16 fetch wrote}, 'check-dist: a changed script fails');
+  $pack->();
+  spew("$zipd/LANG/PERL16/PERL.EXE", 'changed');
+  ($rc, $o) = dist16($dir, 'check-dist', $zipd, "$dir/dest");
+  ok($rc == 2 && $o =~ m{LANG/PERL16/PERL\.EXE is not the file of gr-dos/perl16 v0\.01}, 'check-dist: a changed lang file fails');
+  $pack->();
+  unlink "$zipd/SOURCE/PERL16/perl16-0.01-src.zip";
+  ($rc, $o) = dist16($dir, 'check-dist', $zipd, "$dir/dest");
+  ok($rc == 2 && $o =~ m{SOURCE/PERL16/perl16-0\.01-src\.zip is not the source dist16/lock pins}, 'check-dist: a lang without its source fails');
+  $pack->();
+  spew("$zipd/README.txt", ("GR-DOS\n$sources_section$section") =~ s/\n/\r\n/gr);
+  ($rc, $o) = dist16($dir, 'check-dist', $zipd, "$dir/dest");
+  ok($rc == 2 && $o =~ m{does not have the notice LANG\\PERL16\\COPYING of gr-dos/perl16 in full}, 'check-dist: a README.txt without the notices fails');
+  $pack->();
+  spew("$zipd/BIN/SOURCES.TXT", (slurp("$dir/dest/SOURCES.TXT") =~ s/^PERL16: .*\(commit.*\n//mr));
+  ($rc, $o) = dist16($dir, 'check-dist', $zipd, "$dir/dest");
+  ok($rc == 2 && $o =~ m{SOURCES\.TXT does not have the license of LANG\\PERL16 under its commit}, 'check-dist: a SOURCES.TXT without the license fails')
+    or diag($o);
+  my $cf = "$dir/cf";
+  make_path($cf);
+  system('cp', "$dir/dest/$_", "$cf/") for 'MD5SUM.EXE', 'SOURCES.TXT', 'lang.txt';
+  system('cp', '-R', "$dir/dest/LANG", "$cf/LANG");
+  ($rc, $o) = dist16($dir, 'check-dist', $cf, "$dir/dest");
+  ok($rc == 0, 'check-dist: a CF install has LANG and lang.txt') or diag($o);
+  unlink "$cf/lang.txt";
+  ($rc, $o) = dist16($dir, 'check-dist', $cf, "$dir/dest");
+  ok($rc == 2 && $o =~ /lang\.txt is not the languages' manifest/, 'check-dist: a CF install without lang.txt fails');
+
+  # The lock is checked against the config, and as a package.
+  my $lock = slurp("$dir/lock");
+  my $no_lang = $base_config . "source-license GPL-1.0-or-later\n";
+  my %bad = (
+    'a lang the config does not name' => [ $lock, $no_lang, qr{the lang gr-dos/perl16 is not one \S+ names} ],
+    'no lang the config names' => [ $lock =~ s/^(lang|lang-source|lang-notice|file) .*\n//mgr, $config, qr{has the lang gr-dos/perl16, but the lock does not} ],
+    'another directory than the config names' => [ $lock, $config =~ s/dir=PERL16/dir=PERL/r =~ s{PERL16/}{PERL/}gr,
+      qr{has the dir PERL16, but \S+ names PERL} ],
+    'another release than the config pins' => [ $lock, $config =~ s/tag=v0\.01/tag=v0.02/r, qr{is at v0\.01, but \S+ pins v0\.02} ],
+    'another license than the override\'s' => [ $lock, $config =~ s/sha256=[0-9a-f]{64}/sha256=@{[ 'a' x 64 ]}/r,
+      qr{has another license than \S+'s license-override} ],
+    'no source under the GPL' => [ $lock =~ s/^lang-source .*\n//mr, $config, qr{is under GPL-1\.0-or-later, which needs a lang-source line} ],
+    'another source than the config names' => [ $lock, $config =~ s/build=README\.md/build=BUILDING.md/r,
+      qr{has the source perl16-0\.01-src\.zip \(README\.md\), but \S+ names perl16-0\.01-src\.zip \(BUILDING\.md\)} ],
+    'other notices than the config\'s' => [ $lock, $config =~ s/^lang-notice .*LIBC16.*\n//mr, qr{has other notices than} ],
+    'no program' => [ $lock =~ s/^file gr-dos\/perl16 PERL16\/PERL\.EXE .*\n//mr, $config, qr{has no PERL16/PERL\.EXE \(exe=\)} ],
+    'a program after the langs' => [ $lock . "program gr-dos/x16 v0.01 " . ('a' x 40) . " x.exe X.EXE 1 " . ('b' x 64) . " MIT LICENSE " . ('c' x 64) . "\n",
+      $config, qr{a program line after the languages} ],
+    'a game-notice after a lang' => [ $lock . "game-notice gr-dos/perl16 PERL16/COPYING x\n", $config, qr{a game-notice line after the languages} ],
+  );
+  for my $what (sort keys %bad) {
+    my($l, $cfg, $re) = $bad{$what}->@*;
+    spew("$dir/lock", $l);
+    spew("$dir/config", $cfg);
+    ($rc, $o) = dist16($dir, 'list');
+    ok(scalar($rc == 2 && $o =~ $re), "the lock is refused: $what") or diag($o);
+  }
+  spew("$dir/config", $config);
+  spew("$dir/lock", $lock =~ s/^(file gr-dos\/perl16 PERL16\/PERL\.EXE \d+ )\S+/$1 . ('e' x 64)/mer);
+  ($rc, $o) = dist16($dir, 'fetch', "$dir/dest4");
+  ok($rc == 2 && $o =~ /perl16-0\.01-dos\.zip does not unpack to the files dist16\/lock pins/, 'fetch refuses a lang archive that does not unpack to the lock\'s files')
+    or diag($o);
+  spew("$dir/lock", $lock);
+
+  # Packages, releases and configs that are refused: resolve fails, and
+  # writes no lock.
+  my $refused = sub ($what, $re, %f) {
+    my $l = $lang->(($f{release} // {})->%*, (exists $f{zip} ? (assets => $assets->('perl16-0.01-dos.zip' => $f{zip},
+      $sum->('perl16-0.01-dos.zip', $f{zip}))) : ()));
+    $l = $f{lang} if $f{lang};
+    my $d = github(config => $f{config} // $config, owners => { 'gr-dos' => [ prog('md5sum16'), $l, ($f{more} // [])->@* ] });
+    spew("$d/lock", "old\n");
+    my($rc, $o) = dist16($d, 'resolve');
+    ok($rc == 2 && $o =~ $re && slurp("$d/lock") eq "old\n", "langs: resolve refuses $what, and keeps the lock") or diag($o);
+  };
+  my $raw = sub (@e) { rawzip(map { ref $_ ? $_ : [ $_, $pkg{$_} // '' ] } @e) };
+  my @good = sort keys %pkg;
+  $refused->('a package without its program', qr{has no PERL16/PERL\.EXE \(exe=\)}, zip => $raw->(grep { !/PERL\.EXE/ } @good));
+  $refused->('a package without needs=', qr{has no PERL16/LIB \(needs=\)}, zip => $raw->(grep { !/LIB/ } @good));
+  $refused->('a file at the package\'s root', qr{PERL16\.BAT is not in the package's directory PERL16}, zip => $raw->(@good, [ 'PERL16.BAT', "x\r\n" ]));
+  $refused->('another directory at its root', qr{OTHER/X\.TXT is not in the package's directory PERL16}, zip => $raw->(@good, [ 'OTHER/X.TXT', 'x' ]));
+  $refused->('a lower case name', qr{perl\.exe is not a DOS 8\.3 name in capitals}, zip => $raw->(@good, [ 'PERL16/perl.exe', 'x' ]));
+  $refused->('a path out of LANG (..)', qr{has an empty, \. or \.\. part}, zip => $raw->(@good, [ 'PERL16/../EVIL.BAT', 'x' ]));
+  my $deep = join '/', ('DIRNAME8') x 7;
+  $refused->('a path longer than DOS takes', qr{\\LANG\\PERL16\\.* is longer than DOS's 64 characters}, zip => $raw->(@good, [ "PERL16/$deep/X.PL", 'x' ]));
+  $refused->('a license file that is not the repository\'s', qr{PERL16/COPYING is not the repository's license},
+    zip => zip(%pkg, 'PERL16/COPYING' => "another license\r\n"));
+  $refused->('a notice the archive does not have', qr{has no PERL16/LIBC16\.TXT, which lang-notice}, zip => $raw->(grep { !/LIBC16/ } @good));
+  $refused->('a checksum file that does not match', qr{checksum mismatch: perl16-0\.01-dos\.zip\.sha256 says 0{64}},
+    release => { assets => $assets->('perl16-0.01-dos.zip.sha256' => ('0' x 64) . "  perl16-0.01-dos.zip\n") });
+  $refused->('a COPYING with other bytes than the override pins', qr{COPYING at [0-9a-f]{40} has SHA-256 [0-9a-f]{64}, but the license-override GPL-1\.0-or-later \(\S+\) pins},
+    config => $config =~ s/sha256=[0-9a-f]{64}/sha256=@{[ '1' x 64 ]}/r);
+  $refused->('an override of a license GitHub recognizes', qr{GitHub finds MIT in LICENSE, so the license-override GPL-1\.0-or-later \(\S+\) is not used},
+    release => { license => 'MIT', license_path => 'LICENSE' });
+  $refused->('a GPL GitHub recognizes, without an override', qr{GitHub finds GPL-1\.0, a source-license's family: a lang under it needs a license-override},
+    config => $config =~ s/^license-override .*\n//mr =~ s/ source=\S+ source-checksum=\S+ build=\S+//r,
+    release => { license => 'GPL-1.0', license_path => 'COPYING' });
+  $refused->('a permissive lang with a source', qr{source= is for a lang under a source-license, not MIT},
+    config => $config =~ s/^license-override .*\n//mr =~ s{license-file=PERL16/COPYING}{license-file=PERL16/MIT.TXT}r =~ s{PERL16/COPYING the}{PERL16/MIT.TXT the}r,
+    release => { license => 'MIT', license_path => 'LICENSE' }, zip => zip(%pkg, 'PERL16/MIT.TXT' => license_text('gr-dos/perl16', 'MIT')));
+  $refused->('no source asset', qr{has no source asset perl16-0\.01-src\.zip \(source=\)},
+    release => { assets => { 'perl16-0.01-dos.zip' => $pkgzip, $sum->('perl16-0.01-dos.zip', $pkgzip) } });
+  $refused->('a source checksum that does not match', qr{checksum mismatch: perl16-0\.01-src\.zip\.sha256 says 0{64}},
+    release => { assets => $assets->('perl16-0.01-src.zip.sha256' => ('0' x 64) . "  perl16-0.01-src.zip\n") });
+  my $nocopying = zip(map { ($_ => $src{$_}) } grep { !/COPYING/ } keys %src);
+  $refused->('a source without the license', qr{the source perl16-0\.01-src\.zip has no COPYING},
+    release => { assets => $assets->('perl16-0.01-src.zip' => $nocopying, $sum->('perl16-0.01-src.zip', $nocopying)) });
+  my $nobuild = zip(map { ($_ => $src{$_}) } grep { !/README/ } keys %src);
+  $refused->('a source without build=', qr{the source perl16-0\.01-src\.zip has no README\.md \(build=\)},
+    release => { assets => $assets->('perl16-0.01-src.zip' => $nobuild, $sum->('perl16-0.01-src.zip', $nobuild)) });
+  $refused->('a program with the name of a program in C:\DOS', qr{its program MD5SUM\.EXE has the name of gr-dos/md5sum16's MD5SUM\.EXE, which would run in its place},
+    config => $config =~ s/exe=PERL\.EXE/exe=MD5SUM.EXE/r, zip => zip(%pkg, 'PERL16/MD5SUM.EXE' => mz(800, 'perl')));
+  $refused->('a program with the name of GR-DOS\'s command', qr{its program MORE\.EXE has the name of MORE\.COM},
+    config => $config =~ s/exe=PERL\.EXE/exe=MORE.EXE/r, zip => zip(%pkg, 'PERL16/MORE.EXE' => mz(800, 'perl')));
+  my $other = license_text('gr-dos/perl17', 'MIT');
+  my $p17zip = zip('PERL16/PERL17.EXE' => mz(800, 'p17'), 'PERL16/LICENSE.TXT' => $other);
+  $refused->('two langs with one directory', qr{LANG\\PERL16(\.BAT)? is also gr-dos/(perl16|perl17)'s},
+    config => $config . "lang gr-dos/perl17 asset=perl17.zip dir=PERL16 exe=PERL17.EXE license-file=PERL16/LICENSE.TXT\n"
+      . "lang-notice gr-dos/perl17 PERL16/LICENSE.TXT its license\n",
+    more => [ { name => 'perl17', releases => [ { tag => 'v0.01', latest => 1, license => 'MIT', assets => { 'perl17.zip' => $p17zip } } ] } ]);
+  $refused->('a release that does not exist', qr{lang gr-dos/perl16 \(\S+\): no release v0\.01}, release => { tag => 'v0.02' });
+
+  # Errors in the config.
+  my $gplc = "source-license GPL-1.0-or-later\n";
+  my %cfg = (
+    "lang gr-dos/perl16 asset=p.zip\n" => qr{lang OWNER/NAME \[tag=TAG\] asset=FILE\.zip},
+    "lang gr-dos/perl16 asset=p.tar.gz\n" => qr{a lang's asset= is the release's \.zip archive},
+    "lang gr-dos/perl16 asset=p.zip dir=PERL.16 exe=PERL.EXE license-file=PERL.16/COPYING\n" => qr{dir= is the package's directory under LANG},
+    "lang gr-dos/perl16 asset=p.zip dir=perl16 exe=PERL.EXE license-file=PERL16/COPYING\n" => qr{dir= is the package's directory under LANG},
+    "lang gr-dos/perl16 asset=p.zip dir=PERL16 exe=PERL.TXT license-file=PERL16/COPYING\n" => qr{exe= is the program in dir=},
+    "lang gr-dos/perl16 asset=p.zip dir=PERL16 exe=PERL.EXE license-file=COPYING\n" => qr{license-file= COPYING is not in dir= PERL16},
+    "lang gr-dos/perl16 asset=p.zip dir=PERL16 exe=PERL.EXE license-file=PERL16/COPYING frob=1\n" => qr{unknown lang option frob=1},
+    "lang gr-dos/perl16 asset=p.zip dir=PERL16 exe=PERL.EXE license-file=PERL16/COPYING source=s.zip\n" => qr{source= and build= go together},
+    "lang gr-dos/perl16 asset=p.zip dir=PERL16 exe=PERL.EXE license-file=PERL16/COPYING source-checksum=s.sha256\n" => qr{source-checksum= is the checksum of source=},
+    "lang gr-dos/perl16 asset=p.zip dir=PERL16 exe=PERL.EXE license-file=PERL16/COPYING source=p.zip build=X\n" => qr{source= names the archive asset=},
+    "lang gr-dos/perl16 asset=p.zip dir=PERL16 exe=PERL.EXE license-file=PERL16/COPYING\nlang-notice gr-dos/perl16 PERL16/X.TXT x\n"
+      => qr{license-file= PERL16/COPYING is not one of its lang-notice lines},
+    "lang-notice gr-dos/perl16 PERL16/COPYING the GPL\n" => qr{gr-dos/perl16 is not a lang},
+    "lang gr-dos/md5sum16 asset=p.zip dir=PERL16 exe=PERL.EXE license-file=PERL16/COPYING\nlang-notice gr-dos/md5sum16 PERL16/COPYING x\ninclude gr-dos/md5sum16\n"
+      => qr{gr-dos/md5sum16 is both a lang and a program},
+    "${gplc}license-override gr-dos/md5sum16 GPL-1.0-or-later LICENSE sha256=@{[ 'a' x 64 ]}\n"
+      => qr{GPL-1\.0-or-later is not a license dist16/config allows \(license; or source-license, for a lang\)},
+    "${gplc}lang gr-dos/perl16 asset=p.zip dir=PERL16 exe=PERL.EXE license-file=PERL16/COPYING\nlang-notice gr-dos/perl16 PERL16/COPYING x\n"
+      . "license-override gr-dos/perl16 GPL-1.0-or-later COPYING sha256=@{[ 'a' x 64 ]}\n" => qr{is under GPL-1\.0-or-later \(license-override\), which needs source= and build=},
   );
   for my $c (sort keys %cfg) {
     spew("$dir/config", "$base_config$c");

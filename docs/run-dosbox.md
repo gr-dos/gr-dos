@@ -30,6 +30,7 @@ Everything is in `build/linux/dosbox`, which `make clean` removes:
 |---|---|---|
 | `build/linux/dosbox/C/DOS` | `C:\DOS` | copied afresh from `build/linux/cf` each time, so nothing done in DOSBox-X changes the build |
 | `build/linux/dosbox/C/GAMES` | `C:\GAMES` | the games of a CF install ([games.md](games.md)), copied afresh each time too |
+| `build/linux/dosbox/C/LANG` | `C:\LANG` | the languages of a CF install, with their scripts, such as `C:\LANG\PERL16` ([lang.md](lang.md)); copied afresh each time, and not on the `PATH` |
 | `build/linux/dosbox/D` | `D:` | a scratch directory for your files; kept between sessions; the session starts in `D:\`; games save in `D:\SAVES` |
 | `build/linux/dosbox/dosbox-x.conf` | | the configuration, written each time |
 

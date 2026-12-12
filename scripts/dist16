@@ -15,7 +15,7 @@ use IO::Uncompress::Gunzip ();
 use IO::Uncompress::Unzip ();
 use JSON::PP ();
 use lib dirname(realpath(__FILE__)) . '/lib';
-use GRDOS::Games qw( dos_name_ok games_path_problem );
+use GRDOS::Games qw( dos_name_ok );
 
 # ABSTRACT: Find, pin and fetch the *16 programs of the full distribution
 
@@ -30,6 +30,8 @@ use GRDOS::Games qw( dos_name_ok games_path_problem );
  scripts/dist16 [OPTIONS] sources      # README.txt's corresponding source section
  scripts/dist16 [OPTIONS] games        # README.txt's section on the games
  scripts/dist16 [OPTIONS] games-list   # the game files, under GAMES
+ scripts/dist16 [OPTIONS] langs        # README.txt's section on the languages
+ scripts/dist16 [OPTIONS] langs-list   # the language files, under LANG
  scripts/dist16 [OPTIONS] check-dist DIR DEST  # the ZIP's tree or the CF files: source, licenses
 
 =head1 DESCRIPTION
@@ -124,7 +126,9 @@ that file's bytes have the SHA-256 HEX. Anything else fails, as without
 it: another file, other bytes (a changed license, or a newer release's),
 none, or another repository. A license GitHub does recognize is not
 overridden, and if GitHub reports SPDX itself, the program fails until
-the override is removed. Each C<notice=> is a further notice the license
+the override is removed. For a C<lang> (below), SPDX may also be one of
+the C<source-license>s, and then the lang must have C<source=>. Each
+C<notice=> is a further notice the license
 names, which must be at the same commit, and is shipped with the
 license. The lock has an C<override> line after the program's, and the
 report says the license is the override's, not GitHub's. A program in
@@ -158,6 +162,37 @@ be shipped makes C<resolve> fail.
 A license or notice in a game's package, such as zork123's
 F<ZORK123/LICENSE.TXT>, and what it is: the release ZIP's README carries
 it in full, after the programs' licenses.
+
+=item lang OWNER/NAME [tag=TAG] asset=FILE.zip [checksum=FILE] dir=DIR exe=FILE [needs=PATH...] license-file=PATH [source=FILE [source-checksum=FILE] build=PATH]
+
+A language package (issue #140, F<docs/lang.md>), named here, never
+discovered: the release's ZIP archive C<asset=>, of one directory, C<dir=>
+(a DOS name without an extension), which unpacks into F<LANG> (the
+release ZIP's, and C:\LANG), checked against C<checksum=> as a game's.
+C<exe=> is its program, in that directory, and each C<needs=> a file or
+directory there that it needs (C<needs=LIB>); the archive must have
+them. Its repository's license must be one of the C<license>s, or a
+C<source-license> by a C<license-override>; under a source license,
+C<source=> is the release's source archive, checked against
+C<source-checksum=>, which must hold the repository's license file and
+C<build=>, its build instructions, under its top directory. C<license-file=>
+(required, under C<dir=>, and one of its C<lang-notice> lines) is the
+package's copy of the repository's license. Its program may not have the
+name of GR-DOS's commands or a program in C:\DOS, nor another lang's.
+
+The lock pins it on a C<lang> line, after the games, then its source on
+a C<lang-source> line, a C<file> line for each file it unpacks and its
+C<lang-notice> lines. C<fetch> unpacks it into F<DEST/LANG> only if it
+gives exactly those files, adds the activation script F<DEST/LANG/DIR.BAT>
+from C<--activate>, writes F<DEST/lang.txt>, their manifest for the CF
+install, script first, and copies the source to F<DEST/source/DIR>, which
+F<SOURCES.TXT> names. A lang that cannot be shipped makes C<resolve> fail.
+
+=item lang-notice OWNER/NAME PATH WHAT
+
+A license or notice in a lang's package, such as perl16's
+F<PERL16/COPYING>, and what it is: the release ZIP's README carries it in
+full, as a game's.
 
 =item source-license SPDX...
 
@@ -231,6 +266,13 @@ The most a game package's archive may unpack to, each file (default 16
 MiB) and in all (default 32 MiB): checked against the sizes it declares
 before anything is inflated, and while inflating.
 
+=item --activate FILE
+
+The template of each lang's activation script, default
+F<dist16/activate.bat>: C<@NAME@>, C<@WHAT@>, C<@DIR@>, C<@EXE@>, C<@MAX@>,
+C<@NEEDS@> and C<@CHECKS@> are filled in for the lang, and its lines are
+given DOS line ends. Every line must fit a batch file's 127 characters.
+
 =item --api URL, --github URL, --raw URL
 
 Default C<https://api.github.com>, C<https://github.com> and
@@ -257,6 +299,7 @@ my %opt = (
   reserved => '',
   'game-max-file'  => 16 * 1024 * 1024,
   'game-max-total' => 32 * 1024 * 1024,
+  activate => "$root/dist16/activate.bat",
 );
 my $json = JSON::PP->new->canonical;
 my $tmp;
@@ -278,11 +321,22 @@ my @LICENSE_ASSET = qw( repo asset name size sha256 );
 my @GAME = qw( repo tag commit asset size sha256 spdx license license_sha256 );
 my @FILE = qw( repo path size sha256 );
 # game-notice REPO PATH WHAT..., the rest of the line being what it is.
+# A language package (issue #140), after the games: its release's
+# archive, its directory under LANG and its program; under a source
+# license, the release's source archive; then each file it unpacks, under
+# LANG, and each notice among them (lang-notice, as game-notice).
+my @LANG = qw( repo tag commit asset size sha256 spdx license license_sha256 dir exe );
+my @LANG_SOURCE = qw( repo asset size sha256 build );
 
 # Where the game packages unpack, in the release ZIP and on C:, and the
 # CF staging's manifest of them.
 my $GAMES = 'GAMES';
 my $GAMES_MANIFEST = 'games.txt';
+# Where the language packages unpack, beside their activation scripts
+# (LANG\PERL16.BAT, from dist16/activate.bat), in the release ZIP and on
+# C:, and the CF staging's manifest of them. The scripts name C:\LANG.
+my $LANGS = 'LANG';
+my $LANGS_MANIFEST = 'lang.txt';
 # The longest path DOS takes, from the root's backslash: \GAMES\...
 my $MAX_PATH = $GRDOS::Games::MAX_PATH;
 # The most a game's archive may unpack to, each file and in all, which
@@ -378,7 +432,7 @@ sub api ($path) {
 
 sub read_config ($path) {
   my %c = (discover => [], exclude => {}, include => {}, license => {}, source_license => {}, override => {}, order => [], prefer => 'exe',
-    game => {}, game_notice => {});
+    game => {}, game_notice => {}, lang => {}, lang_notice => {});
   my $prefer_line;
   my $n = 0;
   for my $line (split /\n/, slurp($path)) {
@@ -471,6 +525,49 @@ sub read_config ($path) {
       my $path = game_path($p) // die "$where: $p is not a DOS path in the package\n";
       die "$where: $repo has the notice $path twice\n" if grep { $_->{path} eq $path } ($c{game_notice}{lc $repo} // [])->@*;
       push $c{game_notice}{lc $repo}->@*, { repo => $repo, path => $path, what => "@what", where => $where };
+    } elsif($cmd eq 'lang') {
+      my $usage = "$where: lang OWNER/NAME [tag=TAG] asset=FILE.zip [checksum=FILE] dir=DIR exe=FILE [needs=PATH...]"
+        . " license-file=PATH [source=FILE [source-checksum=FILE] build=PATH]\n";
+      die $usage unless @w && $w[0] =~ $repo_re;
+      my $repo = shift @w;
+      die "$where: $repo is a lang twice\n" if $c{lang}{lc $repo};
+      my %l = (repo => $repo, needs => [], where => $where);
+      for (@w) {
+        if(/^(tag|checksum|source|source-checksum)=([\w.+-]+)$/) { $l{$1 =~ tr/-/_/r} = $2 }
+        elsif(/^asset=([\w.+-]+\.zip)$/i) { $l{asset} = $1 }
+        elsif(/^asset=/) { die "$where: $_: a lang's asset= is the release's .zip archive\n" }
+        elsif(/^dir=(.*)$/) {
+          die "$where: $_: dir= is the package's directory under $LANGS, a DOS name of at most 8 characters, without an extension\n"
+            unless valid_dos_name($1) && $1 !~ /\./;
+          $l{dir} = $1;
+        }
+        elsif(/^exe=(.*)$/) {
+          die "$where: $_: exe= is the program in dir=, a DOS 8.3 .EXE or .COM name\n" unless valid_83($1);
+          $l{exe} = $1;
+        }
+        elsif(/^needs=(.+)$/) { push $l{needs}->@*, game_path($1) // die "$where: $1 is not a DOS path in dir=\n" }
+        elsif(/^license-file=(.+)$/) { $l{license_file} = game_path($1) // die "$where: $1 is not a DOS path in the package\n" }
+        elsif(/^build=(.+)$/) { $l{build} = safe_path($1) ? $1 : die "$where: $1 is not a path in the source archive\n" }
+        else { die "$where: unknown lang option $_\n" }
+      }
+      for (qw( asset dir exe license_file )) {
+        die $usage unless defined $l{$_};
+      }
+      die "$where: $repo: license-file= $l{license_file} is not in dir= $l{dir}\n" unless $l{license_file} =~ m{^\Q$l{dir}\E/};
+      die "$where: checksum= names the archive asset=\n" if ($l{checksum} // '') eq $l{asset};
+      die "$where: $repo: source-checksum= is the checksum of source=, which it does not have\n"
+        if defined $l{source_checksum} && !defined $l{source};
+      die "$where: $repo: source= and build= go together: the source archive, and how to build it\n"
+        if defined $l{source} != defined $l{build};
+      die "$where: $repo: source= names the archive asset=\n" if ($l{source} // '') eq $l{asset};
+      die "$where: source-checksum= names the source archive\n" if defined $l{source} && ($l{source_checksum} // '') eq $l{source};
+      $c{lang}{lc $repo} = \%l;
+    } elsif($cmd eq 'lang-notice') {
+      die "$where: lang-notice OWNER/NAME PATH WHAT (what the notice is is required)\n" unless @w >= 3 && $w[0] =~ $repo_re;
+      my($repo, $p, @what) = @w;
+      my $path = game_path($p) // die "$where: $p is not a DOS path in the package\n";
+      die "$where: $repo has the notice $path twice\n" if grep { $_->{path} eq $path } ($c{lang_notice}{lc $repo} // [])->@*;
+      push $c{lang_notice}{lc $repo}->@*, { repo => $repo, path => $path, what => "@what", where => $where };
     } else {
       die "$where: unknown directive $cmd\n";
     }
@@ -482,10 +579,16 @@ sub read_config ($path) {
   for my $spdx (sort keys $c{source_license}->%*) {
     die "$path: $spdx is both a license and a source-license\n" if $c{license}{$spdx} || $c{license}{spdx_base($spdx)};
   }
-  # An override is only to a permissive license the config allows anyway,
-  # so it never decides whether source is shipped.
+  # An override is to a permissive license the config allows anyway, so
+  # for a program it never decides whether source is shipped. A language
+  # package's may be to a source-license (issue #140): the lang line then
+  # names its source archive, and resolve checks it.
   for my $o (map { $c{override}{$_} } sort keys $c{override}->%*) {
-    die "$o->{where}: $o->{spdx} is not a license dist16/config allows (license)\n" unless $c{license}{$o->{spdx}};
+    next if $c{license}{$o->{spdx}};
+    die "$o->{where}: $o->{spdx} is not a license dist16/config allows (license; or source-license, for a lang)\n"
+      unless $c{lang}{lc $o->{repo}} && $c{source_license}{$o->{spdx}};
+    die "$c{lang}{lc $o->{repo}}{where}: $o->{repo} is under $o->{spdx} (license-override), which needs source= and build=\n"
+      unless defined $c{lang}{lc $o->{repo}}{source};
   }
   for my $key (sort keys $c{game_notice}->%*) {
     my $n = $c{game_notice}{$key}[0];
@@ -497,6 +600,18 @@ sub read_config ($path) {
   }
   for my $key (sort keys $c{game}->%*) {
     die "$path: $c{game}{$key}{repo} is both a game and a program (include)\n" if $c{include}{$key};
+  }
+  for my $key (sort keys $c{lang_notice}->%*) {
+    my $n = $c{lang_notice}{$key}[0];
+    die "$n->{where}: $n->{repo} is not a lang (no lang line)\n" unless $c{lang}{$key};
+  }
+  for my $l (map { $c{lang}{$_} } sort keys $c{lang}->%*) {
+    die "$l->{where}: $l->{repo}'s license-file= $l->{license_file} is not one of its lang-notice lines\n"
+      unless grep { $_->{path} eq $l->{license_file} } ($c{lang_notice}{lc $l->{repo}} // [])->@*;
+    for my $what (qw( include game exclude )) {
+      die "$path: $l->{repo} is both a lang and @{[ $what eq 'game' ? 'a game' : $what eq 'include' ? 'a program (include)' : 'excluded' ]}\n"
+        if $c{$what}{lc $l->{repo}};
+    }
   }
   return \%c;
 }
@@ -606,7 +721,7 @@ sub resolve_all ($c) {
     $repos{$key}{opt} = $i;
   }
   for my $key (sort keys $c->{override}->%*) {
-    push @notes, "license-override $c->{override}{$key}{repo} matches no repository" unless $repos{$key};
+    push @notes, "license-override $c->{override}{$key}{repo} matches no repository" unless $repos{$key} || $c->{lang}{$key};
   }
 
   my @results;
@@ -657,6 +772,8 @@ sub resolve_one ($c, $r, $notes) {
   if(my $why = $c->{exclude}{lc $repo}) {
     return $skip->('excluded', $why);
   }
+  # A language package (issue #140) is installed in LANG, not as a program.
+  return $skip->('excluded', "a language package (dist16/config lang), in $LANGS") if $c->{lang}{lc $repo};
   # A discovered library (gr-dos/libc16, gr-dos/libkitchen16) is not a
   # program; an include overrides this. Its source, as a program's
   # dependency (dist16.source), is not affected.
@@ -1095,6 +1212,25 @@ sub inflate_at_most ($raw, $max, $out) {
 # .BAT files with DOS line ends, and directories, at least one, of the
 # game's own files.
 sub game_tree ($name, $entries) {
+  my($files, $is_dir) = package_files($name, $entries, $GAMES);
+  return $files unless ref $files;
+  my @root = grep { $_->{path} !~ m{/} } @$files;
+  return "$name has no launcher (a .BAT file) at its root" unless @root;
+  for my $f (@root) {
+    return "$name: $f->{path} is at the package's root, where only launchers (.BAT files) go" unless $f->{path} =~ /\.BAT$/;
+    return "$name: the launcher $f->{path} does not have DOS line ends (CR LF)" if $f->{data} =~ /(?<!\r)\n/;
+  }
+  return "$name has no directory of the game's files at its root, beside its launchers" unless grep { m{^[^/]+$} } keys %$is_dir;
+  return $files;
+}
+
+# A package's files under ROOT (GAMES or LANG), from its archive's
+# entries: ([ { path, data, date, time } ] in the archive's order, { dir
+# => 1 }), or why they cannot be unpacked there. Every name is a DOS 8.3
+# one in capitals, none a device's; no two paths are the same ignoring
+# case, and no file is also a directory; every directory holds a file;
+# no path is longer than DOS takes under \ROOT.
+sub package_files ($name, $entries, $root) {
   my(%folded, %is_dir, @files);
   for my $e (@$entries) {
     my $what = "$name: $e->{path}";
@@ -1102,8 +1238,8 @@ sub game_tree ($name, $entries) {
     for my $p (@parts) {
       return "$what: $p is not a DOS 8.3 name in capitals, or is a device's" unless valid_dos_name($p);
     }
-    return "$what: \\$GAMES\\" . ($e->{path} =~ tr{/}{\\}r) . " is longer than DOS's $MAX_PATH characters"
-      if length("\\$GAMES\\$e->{path}") > $MAX_PATH;
+    return "$what: \\$root\\" . ($e->{path} =~ tr{/}{\\}r) . " is longer than DOS's $MAX_PATH characters"
+      if length("\\$root\\$e->{path}") > $MAX_PATH;
     # Each path, and each directory it is in, once, ignoring case.
     for my $k (1 .. @parts) {
       my $p = join '/', @parts[0 .. $k - 1];
@@ -1129,29 +1265,22 @@ sub game_tree ($name, $entries) {
     return "$name: the directory $d holds no file" unless $is_dir{$d};
   }
   return "$name has no files" unless @files;
-  my @root = grep { $_->{path} !~ m{/} } @files;
-  return "$name has no launcher (a .BAT file) at its root" unless @root;
-  for my $f (@root) {
-    return "$name: $f->{path} is at the package's root, where only launchers (.BAT files) go" unless $f->{path} =~ /\.BAT$/;
-    return "$name: the launcher $f->{path} does not have DOS line ends (CR LF)" if $f->{data} =~ /(?<!\r)\n/;
-  }
-  return "$name has no directory of the game's files at its root, beside its launchers" unless grep { m{^[^/]+$} } keys %is_dir;
-  return \@files;
+  return (\@files, \%is_dir);
 }
 
-# Resolve a game package the config names: its release, archive and
-# license, and the archive's files, checked. A hash, or why it cannot be
-# shipped.
-sub resolve_game ($c, $g, $notes) {
-  my $repo = $g->{repo};
+# A package's release, as the config names it (game or lang): { repo,
+# tag, assets, asset, commit }, or why it cannot be had. KIND is for the
+# note when a newer release than the pinned one is out.
+sub package_release ($kind, $p, $notes) {
+  my $repo = $p->{repo};
   my $meta = api("/repos/$repo") // return 'no such repository';
   $repo = $meta->{full_name} // $repo;
   return 'the repository is private' if $meta->{private};
   my $rel;
-  if(my $tag = $g->{tag}) {
+  if(my $tag = $p->{tag}) {
     $rel = api("/repos/$repo/releases/tags/$tag") // return "no release $tag";
     my $latest = api("/repos/$repo/releases/latest");
-    push @$notes, "game $repo is pinned at $tag; the latest release is $latest->{tag_name}"
+    push @$notes, "$kind $repo is pinned at $tag; the latest release is $latest->{tag_name}"
       if $latest && ($latest->{tag_name} // '') ne $tag;
   } else {
     $rel = api("/repos/$repo/releases/latest") // return 'no release';
@@ -1166,29 +1295,52 @@ sub resolve_game ($c, $g, $notes) {
     return "$tag: malformed release: an asset without a name or size"
       unless ref $a eq 'HASH' && ($a->{name} // '') =~ /^[\w.+-]+$/ && ($a->{size} // '') =~ /^\d+$/;
   }
-  my($asset) = grep { $_->{name} eq $g->{asset} } @$assets;
-  return "$tag has no asset $g->{asset} (assets: @{[ join(' ', map { $_->{name} } @$assets) || 'none' ]})" unless $asset;
+  my($asset) = grep { $_->{name} eq $p->{asset} } @$assets;
+  return "$tag has no asset $p->{asset} (assets: @{[ join(' ', map { $_->{name} } @$assets) || 'none' ]})" unless $asset;
   my $commit = api("/repos/$repo/commits/$tag") // return "$tag: no commit";
   return "$tag: malformed commit" unless ($commit->{sha} // '') =~ /^[0-9a-f]{40}$/;
+  return { repo => $repo, tag => $tag, assets => $assets, asset => $asset, commit => $commit->{sha} };
+}
+
+# A release asset, downloaded and checked against GitHub's size and digest
+# and, with CHECKSUM, the release's own checksum file of it, as sha256sum
+# writes it: (data), or (undef, why not). OPTION is the config option
+# that names the checksum file.
+sub checked_asset ($r, $asset, $checksum, $option) {
+  my($repo, $tag) = $r->@{qw( repo tag )};
+  my($data, $why) = download($repo, $tag, $asset);
+  return (undef, "$tag: $why") if $why;
+  my $sha = sha256_hex($data);
+  if(defined $checksum) {
+    my($ca) = grep { $_->{name} eq $checksum } $r->{assets}->@*;
+    return (undef, "$tag has no checksum asset $checksum ($option=)") unless $ca;
+    my($text, $why) = download($repo, $tag, $ca);
+    return (undef, "$tag: $why") if $why;
+    my($sum, $file) = $text =~ /\A([0-9a-f]{64}) [ *]([\w.+-]+)\r?\n?\z/
+      or return (undef, "$tag: $checksum is not one line of sha256sum's output");
+    return (undef, "$tag: $checksum is the checksum of $file, not $asset->{name}") unless $file eq $asset->{name};
+    return (undef, "$tag: $asset->{name} checksum mismatch: $checksum says $sum, downloaded $sha") unless $sum eq $sha;
+  }
+  return ($data);
+}
+
+# Resolve a game package the config names: its release, archive and
+# license, and the archive's files, checked. A hash, or why it cannot be
+# shipped.
+sub resolve_game ($c, $g, $notes) {
+  my $r = package_release('game', $g, $notes);
+  return $r unless ref $r;
+  my($repo, $tag, $asset) = $r->@{qw( repo tag asset )};
+  my $commit = { sha => $r->{commit} };
   my $lic = api("/repos/$repo/license?ref=$commit->{sha}") // return "$tag: no license";
   my $spdx = $lic->{license}{spdx_id} // 'NOASSERTION';
   my $lpath = $lic->{path} // '';
   return "$tag: license $spdx is not one dist16/config allows (a game's must be a permissive license)" unless $c->{license}{$spdx};
   return "$tag: malformed license path" unless safe_path($lpath);
   my $ltext = raw($repo, $commit->{sha}, $lpath) // return "$tag: license file $lpath is missing";
-  my($data, $why) = download($repo, $tag, $asset);
-  return "$tag: $why" if $why;
+  my($data, $why) = checked_asset($r, $asset, $g->{checksum}, 'checksum');
+  return $why if $why;
   my $sha = sha256_hex($data);
-  # The release's own checksum file, as sha256sum writes it.
-  if(defined(my $want = $g->{checksum})) {
-    my($ca) = grep { $_->{name} eq $want } @$assets;
-    return "$tag has no checksum asset $want (checksum=)" unless $ca;
-    my($text, $why) = download($repo, $tag, $ca);
-    return "$tag: $why" if $why;
-    my($sum, $file) = $text =~ /\A([0-9a-f]{64}) [ *]([\w.+-]+)\r?\n?\z/ or return "$tag: $want is not one line of sha256sum's output";
-    return "$tag: $want is the checksum of $file, not $asset->{name}" unless $file eq $asset->{name};
-    return "$tag: $asset->{name} checksum mismatch: $want says $sum, downloaded $sha" unless $sum eq $sha;
-  }
   my $entries = zip_entries($asset->{name}, $data);
   return "$tag: $entries" unless ref $entries;
   my $files = game_tree($asset->{name}, $entries);
@@ -1263,7 +1415,154 @@ sub resolve_games ($c, $results, $notes) {
   return \@games;
 }
 
-sub lock_text ($results, $games = []) {
+# --- Language packages (issue #140) ------------------------------------------
+
+# A language package's files, from its archive's entries, as package_files
+# gives them, under LANG; or why it is not a package GR-DOS can install. It
+# is one directory, dir=, as the release has it, with its program, exe=,
+# in it, and each needs= there too, a directory with files or a file.
+# Nothing else is at its root: the activation script beside the
+# directory, DIR.BAT, is GR-DOS's (dist16/activate.bat), not the
+# package's.
+sub lang_tree ($name, $entries, $l) {
+  my($files, $is_dir) = package_files($name, $entries, $LANGS);
+  return $files unless ref $files;
+  my $dir = $l->{dir};
+  for my $f (@$files) {
+    return "$name: $f->{path} is not in the package's directory $dir (dir=), the only thing at its root"
+      unless $f->{path} =~ m{^\Q$dir\E/};
+  }
+  my %file = map { ($_->{path} => 1) } @$files;
+  return "$name has no $dir/$l->{exe} (exe=)" unless $file{"$dir/$l->{exe}"};
+  for my $n ($l->{needs}->@*) {
+    return "$name has no $dir/$n (needs=)" unless $file{"$dir/$n"} || $is_dir->{"$dir/$n"};
+  }
+  return $files;
+}
+
+# A language package's license, at the release's commit: GitHub's, which
+# must be a permissive one; or, for a license GitHub does not recognize
+# (NOASSERTION), the config's license-override for the repository, by
+# file and SHA-256, which may be a source-license (issue #140). { spdx,
+# license, text, override }, or why not.
+sub resolve_lang_license ($c, $r) {
+  my($repo, $tag, $commit) = $r->@{qw( repo tag commit )};
+  my $lic = api("/repos/$repo/license?ref=$commit") // return "$tag: no license";
+  my $spdx = $lic->{license}{spdx_id} // 'NOASSERTION';
+  my $lpath = $lic->{path} // '';
+  return "$tag: malformed license path" unless safe_path($lpath);
+  if(my $o = $c->{override}{lc $repo}) {
+    my $why = "license-override $o->{spdx} ($o->{where})";
+    return "$tag: GitHub finds $spdx in $lpath, so the $why is not used: remove it, or name the license GitHub finds"
+      unless $spdx eq 'NOASSERTION';
+    return "$tag: GitHub finds an unrecognized license in $lpath, but the $why names $o->{license}" unless $lpath eq $o->{license};
+    my $text = raw($repo, $commit, $lpath) // return "$tag: license file $lpath is missing, for the $why";
+    my $sha = sha256_hex($text);
+    return "$tag: $lpath at $commit has SHA-256 $sha, but the $why pins $o->{sha256}" unless $sha eq $o->{sha256};
+    return { spdx => $o->{spdx}, license => $lpath, text => $text, override => $spdx };
+  }
+  return "$tag: GitHub finds $spdx, a source-license's family: a lang under it needs a license-override naming the license exactly"
+    if source_licenses($c, $spdx);
+  return "$tag: license $spdx is not one dist16/config allows" unless $c->{license}{$spdx};
+  my $text = raw($repo, $commit, $lpath) // return "$tag: license file $lpath is missing";
+  return { spdx => $spdx, license => $lpath, text => $text };
+}
+
+# Resolve a language package the config names: its release, archive,
+# license and, under a source license, its source archive, and the
+# archive's files, checked. A hash, or why it cannot be shipped.
+sub resolve_lang ($c, $l, $notes) {
+  my $r = package_release('lang', $l, $notes);
+  return $r unless ref $r;
+  my($repo, $tag, $asset, $commit) = $r->@{qw( repo tag asset commit )};
+  my $lic = resolve_lang_license($c, $r);
+  return $lic unless ref $lic;
+  my $ltext = $lic->{text};
+  my($data, $why) = checked_asset($r, $asset, $l->{checksum}, 'checksum');
+  return $why if $why;
+  my $entries = zip_entries($asset->{name}, $data);
+  return "$tag: $entries" unless ref $entries;
+  my $files = lang_tree($asset->{name}, $entries, $l);
+  return "$tag: $files" unless ref $files;
+  my %by_path = map { ($_->{path} => $_) } @$files;
+  my $lf = $l->{license_file};
+  my $f = $by_path{$lf} // return "$tag: $asset->{name} has no $lf (license-file=)";
+  return "$tag: $lf is not the repository's license, $lic->{license} at $commit (license-file=)"
+    unless ($f->{data} =~ s/\r//gr) eq ($ltext =~ s/\r//gr);
+  my @notices;
+  for my $n (($c->{lang_notice}{lc $l->{repo}} // [])->@*) {
+    return "$tag: $asset->{name} has no $n->{path}, which lang-notice ($n->{where}) names" unless $by_path{$n->{path}};
+    push @notices, { repo => $repo, path => $n->{path}, what => $n->{what} };
+  }
+  my %res = (repo => $repo, tag => $tag, commit => $commit, asset => $asset->{name}, size => length $data,
+    sha256 => sha256_hex($data), spdx => $lic->{spdx}, license => $lic->{license}, license_sha256 => sha256_hex($ltext),
+    dir => $l->{dir}, exe => $l->{exe}, needs => $l->{needs}, override => $lic->{override},
+    files => [ map { { repo => $repo, path => $_->{path}, size => length $_->{data}, sha256 => sha256_hex($_->{data}) } } @$files ],
+    notices => \@notices);
+  # Under a source license, its complete source: the release's archive
+  # source=, which holds the repository's license, at the commit, under
+  # one top directory or none, and the build instructions build=.
+  if($c->{source_license}{$lic->{spdx}}) {
+    return "$tag: license $lic->{spdx} needs the source: the lang line has no source=" unless defined $l->{source};
+  } elsif(defined $l->{source}) {
+    return "$tag: source= is for a lang under a source-license, not $lic->{spdx}";
+  }
+  if(defined $l->{source}) {
+    my($sa) = grep { $_->{name} eq $l->{source} } $r->{assets}->@*;
+    return "$tag has no source asset $l->{source} (source=)" unless $sa;
+    my($sdata, $why) = checked_asset($r, $sa, $l->{source_checksum}, 'source-checksum');
+    return $why if $why;
+    my $sfiles = archive($sa->{name}, $sdata);
+    return "$tag: $sfiles" unless ref $sfiles;
+    my $top = top($sfiles, $lic->{license});
+    return "$tag: the source $sa->{name} has no $lic->{license}, or another one than the commit's"
+      unless defined $top && $sfiles->{"$top$lic->{license}"} eq $ltext;
+    return "$tag: the source $sa->{name} has no $l->{build} (build=)" unless defined $sfiles->{"$top$l->{build}"};
+    $res{source} = { repo => $repo, asset => $sa->{name}, size => length $sdata, sha256 => sha256_hex($sdata), build => $l->{build} };
+  }
+  return \%res;
+}
+
+# Checks between the language packages, and against the games and
+# programs: [ why ]. Each has its directory and script under LANG; its
+# program, on the PATH after C:\DOS once activated, must not have the name
+# of a command there, which would run instead; and its source goes in
+# SOURCE\DIR, beside the programs' SOURCE\NAME.
+sub langs_problems ($langs, $programs) {
+  my @problems;
+  my $taken = taken_names($programs);
+  my(%top, %exe);
+  my %source = map { (lc base($_->{name}) => $_->{repo}) } grep { $_->{source} } @$programs;
+  for my $l (@$langs) {
+    for my $t ($l->{dir}, "$l->{dir}.BAT") {
+      push @problems, "lang $l->{repo}: $LANGS\\$t is also $top{lc $t}\'s" if $top{lc $t};
+      $top{lc $t} = $l->{repo};
+    }
+    my $b = base($l->{exe});
+    push @problems, "lang $l->{repo}: its program $l->{exe} has the name of $taken->{$b}, which would run in its place"
+      if $taken->{$b};
+    push @problems, "lang $l->{repo}: its program $l->{exe} has the name of $exe{$b}\'s" if $exe{$b};
+    $exe{$b} = $l->{repo};
+    push @problems, "lang $l->{repo}: SOURCE\\$l->{dir} is also $source{lc $l->{dir}}\'s source"
+      if $l->{source} && $source{lc $l->{dir}};
+  }
+  return \@problems;
+}
+
+sub resolve_langs ($c, $results, $notes) {
+  my @langs;
+  for my $key (sort keys $c->{lang}->%*) {
+    my $l = $c->{lang}{$key};
+    my $res = resolve_lang($c, $l, $notes);
+    die "lang $l->{repo} ($l->{where}): $res\n" unless ref $res;
+    push @langs, $res;
+  }
+  my $problems = langs_problems(\@langs, [ grep { $_->{kind} eq 'included' } @$results ]);
+  die join '', map { "$_\n" } @$problems if @$problems;
+  return \@langs;
+}
+
+sub lock_text ($results, $games = [], $langs = []) {
   my @lines = (
     '# The *16 programs of the full distribution (issue #36), written by',
     '# `make dist16-resolve` from dist16/config: do not edit. Review changes in',
@@ -1284,6 +1583,12 @@ sub lock_text ($results, $games = []) {
     "# game @{[ map { uc } @GAME ]}",
     "# file @{[ map { uc } @FILE ]}",
     '# game-notice REPO PATH WHAT',
+    '# and after the games, each language package (dist16/config lang), its',
+    '# source under a source license, the files it unpacks under LANG, and the',
+    '# notices among them (lang-notice):',
+    "# lang @{[ map { uc } @LANG ]}",
+    "# lang-source @{[ map { uc } @LANG_SOURCE ]}",
+    '# lang-notice REPO PATH WHAT',
   );
   for my $res (@$results) {
     if($res->{kind} eq 'included') {
@@ -1302,10 +1607,16 @@ sub lock_text ($results, $games = []) {
     push @lines, map { join " ", "file", $_->@{@FILE} } $g->{files}->@*;
     push @lines, join ' ', 'game-notice', $_->@{qw( repo path what )} for $g->{notices}->@*;
   }
+  for my $l (@$langs) {
+    push @lines, join ' ', 'lang', map { $l->{$_} } @LANG;
+    push @lines, join ' ', 'lang-source', $l->{source}->@{@LANG_SOURCE} if $l->{source};
+    push @lines, map { join " ", "file", $_->@{@FILE} } $l->{files}->@*;
+    push @lines, join ' ', 'lang-notice', $_->@{qw( repo path what )} for $l->{notices}->@*;
+  }
   return join("\n", @lines) . "\n";
 }
 
-sub report ($results, $notes, $games = []) {
+sub report ($results, $notes, $games = [], $langs = []) {
   for my $res (@$results) {
     if($res->{kind} eq 'included') {
       my $ign = $res->{ignored}->@* ? " (ignored: @{ $res->{ignored} })" : '';
@@ -1329,6 +1640,13 @@ sub report ($results, $notes, $games = []) {
     say sprintf '%-12s %s %s %s, %s, %d files under %s%s%s', 'game', $g->{repo}, $g->{tag}, $g->{asset}, $g->{spdx},
       scalar $g->{files}->@*, $GAMES, $req, join '', map { ", notice $_->{path}" } $g->{notices}->@*;
   }
+  for my $l (@$langs) {
+    my $lic = $l->{override} ? " by license-override (GitHub finds $l->{override}; $l->{license} SHA-256 verified)" : '';
+    my $src = $l->{source} ? ", source $l->{source}{asset}" : '';
+    say sprintf '%-12s %s %s %s, %s%s%s, %d files under %s\\%s, %s, activated by %s\\%s.BAT%s', 'lang', $l->{repo}, $l->{tag},
+      $l->{asset}, $l->{spdx}, $lic, $src, scalar $l->{files}->@*, $LANGS, $l->{dir}, $l->{exe}, $LANGS, $l->{dir},
+      join '', map { ", notice $_->{path}" } $l->{notices}->@*;
+  }
   say sprintf '%-12s %s', 'note', $_ for @$notes;
 }
 
@@ -1336,7 +1654,9 @@ sub read_lock () { (read_lock_all())[0] }
 
 sub read_lock_all () {
   my $c = read_config($opt{config});
-  my(@programs, @games);
+  my(@programs, @games, @langs);
+  # The game or language package the file and notice lines follow.
+  my $last;
   my $n = 0;
   my $hex = sub ($v, $len) { $v =~ /^[0-9a-f]{$len}$/ };
   my $fields = sub ($kind, $names, @w) {
@@ -1349,27 +1669,56 @@ sub read_lock_all () {
     $n++;
     next if $line =~ /^\s*(#|$)/;
     my($kind, @w) = split ' ', $line;
-    die "$opt{lock}:$n: a $kind line after the games\n" if @games && $kind !~ /^(game|file|game-notice)$/;
-    if($kind eq 'game') {
+    die "$opt{lock}:$n: a $kind line after the languages\n" if @langs && $kind !~ /^(lang|lang-source|file|lang-notice)$/;
+    die "$opt{lock}:$n: a $kind line after the games\n" if @games && $kind !~ /^(game|file|game-notice|lang|lang-source|lang-notice)$/;
+    if($kind eq 'lang') {
+      my $l = $fields->('lang', \@LANG, @w);
+      die "$opt{lock}:$n: malformed lang line\n"
+        unless $l->{repo} =~ m{^[\w.-]+/[\w.-]+$} && $l->{tag} =~ /^[\w.+-]+$/ && $hex->($l->{commit}, 40)
+          && $l->{asset} =~ /^[\w.+-]+\.zip$/i && $l->{size} =~ /^\d+$/ && $hex->($l->{sha256}, 64)
+          && $l->{spdx} =~ /^[\w.+-]+$/ && $hex->($l->{license_sha256}, 64) && safe_path($l->{license})
+          && valid_dos_name($l->{dir}) && $l->{dir} !~ /\./ && valid_83($l->{exe});
+      die "$opt{lock}:$n: $l->{repo} is a lang twice\n" if grep { lc $_->{repo} eq lc $l->{repo} } @langs;
+      @$l{qw( kind files notices )} = ('lang', [], []);
+      push @langs, $l;
+      $last = $l;
+    } elsif($kind eq 'lang-source') {
+      my $x = $fields->($kind, \@LANG_SOURCE, @w);
+      die "$opt{lock}:$n: a lang-source line must follow its lang's\n" unless $last && $last->{kind} eq 'lang' && $last->{repo} eq $x->{repo};
+      die "$opt{lock}:$n: a lang-source line out of place\n" if $last->{source} || $last->{files}->@*;
+      die "$opt{lock}:$n: malformed lang-source line\n"
+        unless $x->{asset} =~ /^[\w.+-]+$/ && $x->{asset} ne $last->{asset} && $x->{size} =~ /^\d+$/ && $hex->($x->{sha256}, 64)
+          && safe_path($x->{build});
+      $last->{source} = $x;
+    } elsif($kind eq 'lang-notice') {
+      my($repo, $path, @what) = @w;
+      die "$opt{lock}:$n: a lang-notice line must follow its lang's\n"
+        unless $last && $last->{kind} eq 'lang' && defined $repo && $last->{repo} eq $repo;
+      die "$opt{lock}:$n: malformed lang-notice line\n" unless @what && game_path($path);
+      die "$opt{lock}:$n: the notice $path is not a file of $repo\n" unless grep { $_->{path} eq $path } $last->{files}->@*;
+      push $last->{notices}->@*, { repo => $repo, path => $path, what => "@what" };
+    } elsif($kind eq 'game') {
       my $g = $fields->('game', \@GAME, @w);
       die "$opt{lock}:$n: malformed game line\n"
         unless $g->{repo} =~ m{^[\w.-]+/[\w.-]+$} && $g->{tag} =~ /^[\w.+-]+$/ && $hex->($g->{commit}, 40)
           && $g->{asset} =~ /^[\w.+-]+\.zip$/i && $g->{size} =~ /^\d+$/ && $hex->($g->{sha256}, 64)
           && $hex->($g->{license_sha256}, 64) && safe_path($g->{license});
       die "$opt{lock}:$n: $g->{repo} is a game twice\n" if grep { lc $_->{repo} eq lc $g->{repo} } @games;
-      @$g{qw( files notices )} = ([], []);
+      @$g{qw( kind files notices )} = ('game', [], []);
       push @games, $g;
+      $last = $g;
     } elsif($kind eq 'file') {
       my $x = $fields->('file', \@FILE, @w);
-      my $g = $games[-1];
-      die "$opt{lock}:$n: a file line must follow its game's\n" unless $g && $g->{repo} eq $x->{repo};
+      my $g = $last;
+      die "$opt{lock}:$n: a file line must follow its game's or lang's\n" unless $g && $g->{repo} eq $x->{repo};
       die "$opt{lock}:$n: a file line out of place\n" if $g->{notices}->@*;
       die "$opt{lock}:$n: malformed file line\n" unless game_path($x->{path}) && $x->{size} =~ /^\d+$/ && $hex->($x->{sha256}, 64);
       push $g->{files}->@*, $x;
     } elsif($kind eq 'game-notice') {
       my($repo, $path, @what) = @w;
-      my $g = $games[-1];
-      die "$opt{lock}:$n: a game-notice line must follow its game's\n" unless $g && defined $repo && $g->{repo} eq $repo;
+      my $g = $last;
+      die "$opt{lock}:$n: a game-notice line must follow its game's\n"
+        unless $g && $g->{kind} eq 'game' && defined $repo && $g->{repo} eq $repo;
       die "$opt{lock}:$n: malformed game-notice line\n" unless @what && game_path($path);
       die "$opt{lock}:$n: the notice $path is not a file of $repo\n" unless grep { $_->{path} eq $path } $g->{files}->@*;
       push $g->{notices}->@*, { repo => $repo, path => $path, what => "@what" };
@@ -1494,7 +1843,46 @@ sub read_lock_all () {
   }
   my $problems = games_problems(\@games, \@programs);
   die join '', map { "$opt{lock}: $_\n" } @$problems if @$problems;
-  return (\@programs, \@games);
+  # The languages: the config's, each one, as it names them, under the
+  # license it names or GitHub found, with its source under a source
+  # license, and their files a package GR-DOS can install.
+  my %llocked = map { (lc $_->{repo} => $_) } @langs;
+  for my $key (sort keys $c->{lang}->%*) {
+    die "$opt{lock}: $opt{config} has the lang $c->{lang}{$key}{repo}, but the lock does not (run make dist16-resolve)\n"
+      unless $llocked{$key};
+  }
+  for my $l (@langs) {
+    my $want = $c->{lang}{lc $l->{repo}} // die "$opt{lock}: the lang $l->{repo} is not one $opt{config} names\n";
+    my $what = "$opt{lock}: the lang $l->{repo}";
+    for my $k (qw( asset dir exe )) {
+      die "$what has the $k $l->{$k}, but $opt{config} names $want->{$k}\n" unless $l->{$k} eq $want->{$k};
+    }
+    die "$what is at $l->{tag}, but $opt{config} pins $want->{tag}\n" if defined $want->{tag} && $l->{tag} ne $want->{tag};
+    if(my $o = $c->{override}{lc $l->{repo}}) {
+      die "$what has another license than $opt{config}'s license-override ($o->{where})\n"
+        unless $l->{spdx} eq $o->{spdx} && $l->{license} eq $o->{license} && $l->{license_sha256} eq $o->{sha256};
+    } else {
+      die "$what is under $l->{spdx}, which is not a license in $opt{config}\n" unless $c->{license}{$l->{spdx}};
+    }
+    if($c->{source_license}{$l->{spdx}}) {
+      die "$what is under $l->{spdx}, which needs a lang-source line\n" unless $l->{source};
+      die "$what has the source $l->{source}{asset} ($l->{source}{build}), but $opt{config} names $want->{source} ($want->{build})\n"
+        unless $l->{source}{asset} eq $want->{source} && $l->{source}{build} eq $want->{build};
+    } elsif($l->{source}) {
+      die "$what has a lang-source line, but $l->{spdx} is not a source-license in $opt{config}\n";
+    }
+    die "$what has no files\n" unless $l->{files}->@*;
+    my $tree = lang_tree($l->{asset}, [ map { { path => $_->{path}, dir => 0, data => '' } } $l->{files}->@* ], $want);
+    die "$what: $tree\n" unless ref $tree;
+    my $notices = join "\n", map { "$_->{path} $_->{what}" } ($c->{lang_notice}{lc $l->{repo}} // [])->@*;
+    die "$what has other notices than $opt{config}'s lang-notice lines\n"
+      unless $notices eq join "\n", map { "$_->{path} $_->{what}" } $l->{notices}->@*;
+    $l->{needs} = $want->{needs};
+    $l->{license_file} = $want->{license_file};
+  }
+  $problems = langs_problems(\@langs, \@programs);
+  die join '', map { "$opt{lock}: $_\n" } @$problems if @$problems;
+  return (\@programs, \@games, \@langs);
 }
 
 # A verified copy of a file the lock pins, from the cache or downloaded.
@@ -1514,7 +1902,7 @@ sub sourced ($programs) { grep { $_->{source} } @$programs }
 sub release_url ($repo, $tag, $asset) { "$opt{github}/$repo/releases/download/$tag/$asset" }
 
 sub cmd_fetch ($dest) {
-  my($programs, $games) = read_lock_all();
+  my($programs, $games, $langs) = read_lock_all();
   die "$dest exists and is not a dist16 directory\n" if -e $dest && !-e "$dest/.dist16";
   remove_tree($dest);
   make_path("$dest/licenses");
@@ -1560,11 +1948,6 @@ sub cmd_fetch ($dest) {
       copy($f, "$dest/licenses/$p->{name}.depend$k.txt") or die "$dest/licenses: $!\n";
     }
   }
-  # How to get the source, with the licenses, beside the programs: in
-  # C:\DOS, and the ZIP's BIN.
-  if(my @s = sourced($programs)) {
-    spew("$dest/$SOURCES", (sources_text(@s) . license_text($dest, @s)) =~ s/\r?\n/\r\n/gr);
-  }
   say "$_->{name}  $_->{repo} $_->{tag}" for @$programs;
   # The game packages (issue #133): each archive, verified, unpacked into
   # GAMES as it is, only if it gives exactly the files the lock pins; and
@@ -1598,6 +1981,113 @@ sub cmd_fetch ($dest) {
     say "$GAMES  $g->{repo} $g->{tag}: " . scalar(@$files) . ' files';
   }
   spew("$dest/$GAMES_MANIFEST", join '', @manifest) if @manifest;
+  # The language packages (issue #140): each archive, verified, unpacked
+  # into LANG as it is, only if it gives exactly the files the lock pins,
+  # with its activation script beside it, LANG\DIR.BAT; their manifest
+  # for the CF install; and, under a source license, the source in
+  # source/DIR.
+  my @lmanifest;
+  for my $l (@$langs) {
+    my $dir = "$opt{cache}/$l->{repo}/$l->{tag}";
+    my $what = "lang $l->{repo} $l->{tag}";
+    my $zip = cached(release_url($l->{repo}, $l->{tag}, $l->{asset}), "$dir/$l->{asset}", $l->{sha256}, "$what $l->{asset}");
+    my $lic = cached("$opt{raw}/$l->{repo}/$l->{commit}/$l->{license}", "$dir/license", $l->{license_sha256},
+      "$what $l->{license}");
+    copy($lic, "$dest/licenses/" . lang_license($l)) or die "$dest/licenses: $!\n";
+    my $entries = zip_entries($l->{asset}, slurp($zip));
+    die "$what: $entries\n" unless ref $entries;
+    my $files = lang_tree($l->{asset}, $entries, $l);
+    die "$what: $files\n" unless ref $files;
+    my $got = join "\n", map { join ' ', $_->{path}, length $_->{data}, sha256_hex($_->{data}) } @$files;
+    die "$what: $l->{asset} does not unpack to the files dist16/lock pins\n"
+      unless $got eq join "\n", map { "$_->{path} $_->{size} $_->{sha256}" } $l->{files}->@*;
+    my($lf) = grep { $_->{path} eq $l->{license_file} } @$files;
+    die "$what: $l->{license_file} is not the repository's license (license-file=)\n"
+      unless $lf && ($lf->{data} =~ s/\r//gr) eq (slurp($lic) =~ s/\r//gr);
+    # The script, stamped as the package's newest file.
+    my($newest) = sort { $b->{date} <=> $a->{date} || $b->{time} <=> $a->{time} } @$files;
+    my $bat = activate_bat($l);
+    for my $f ({ path => "$l->{dir}.BAT", data => $bat, date => $newest->{date}, time => $newest->{time} }, @$files) {
+      my $path = "$dest/$LANGS/$f->{path}";
+      die "$what: $LANGS/$f->{path} is already another lang's\n" if -e $path;
+      make_path(dirname($path));
+      spew($path, $f->{data});
+      push @lmanifest, sprintf "%s  %d  ---A  %s  %s/%s\n", sha256_hex($f->{data}), length $f->{data},
+        dos_stamp($f->{date}, $f->{time}), $LANGS, $f->{path};
+    }
+    if(my $s = $l->{source}) {
+      my $sdir = "$dest/source/$l->{dir}";
+      make_path($sdir);
+      my $src = cached(release_url($l->{repo}, $l->{tag}, $s->{asset}), "$dir/$s->{asset}", $s->{sha256}, "$what $s->{asset}");
+      copy($src, "$sdir/$s->{asset}") or die "$sdir/$s->{asset}: $!\n";
+    }
+    say "$LANGS  $l->{repo} $l->{tag}: " . scalar(@$files) . " files, and $l->{dir}.BAT";
+  }
+  spew("$dest/$LANGS_MANIFEST", join '', @lmanifest) if @lmanifest;
+  # How to get the source, with the licenses, beside the programs: in
+  # C:\DOS, and the ZIP's BIN.
+  my @s = sourced($programs);
+  my @sl = grep { $_->{source} } @$langs;
+  if(@s || @sl) {
+    spew("$dest/$SOURCES", (sources_text(\@s, \@sl) . license_text($dest, @s) . lang_license_text($dest, @sl))
+      =~ s/\r?\n/\r\n/gr);
+  }
+}
+
+# Where fetch stages a language package's repository license, in
+# DEST/licenses.
+sub lang_license ($l) { 'lang-' . ($l->{repo} =~ tr{/}{-}r) . '.txt' }
+
+# What a language package is, for its activation script: its
+# repository's name and release (perl16 v0.01).
+sub lang_what ($l) { ($l->{repo} =~ m{([^/]+)$})[0] . " $l->{tag}" }
+
+# The longest PATH a language package's activation script can add its
+# directory to: a batch line DOS reads holds 127 characters before its
+# CR, counting each of an expanded variable's characters, and the %
+# that starts it, and the script's longest such line is the CALL that
+# gives PATH to the script itself, ending with :C:\LANG\DIR
+# (dist16/activate.bat).
+sub lang_max_path ($l) {
+  my $dir = "C:\\$LANGS\\$l->{dir}";
+  return 127 - 1 - length "CALL $dir GRLANG:SCAN ;:$dir";
+}
+
+# A language package's activation script, LANG\DIR.BAT (issue #140):
+# dist16/activate.bat for C:\LANG\DIR, with CR LF line ends. It checks
+# that the program and each needs= are there.
+sub activate_bat ($l) {
+  my $dir = "C:\\$LANGS\\$l->{dir}";
+  my %is_dir;
+  for my $f ($l->{files}->@*) {
+    my @parts = split m{/}, $f->{path};
+    $is_dir{join '/', @parts[1 .. $_]} = 1 for 1 .. $#parts - 1;
+  }
+  my @need = ($l->{exe}, $l->{needs}->@*);
+  my $checks = join "\n", map {
+    "IF NOT EXIST $dir\\" . (tr{/}{\\}r) . ($is_dir{$_} ? '\\NUL' : '') . ' GOTO MISSING' } @need;
+  my %v = (NAME => $l->{dir}, DIR => $dir, EXE => $l->{exe}, WHAT => lang_what($l), MAX => lang_max_path($l),
+    CHECKS => $checks, NEEDS => @need > 1 ? join(', ', @need[0 .. $#need - 1]) . " and $need[-1]" : $need[0]);
+  my $t = slurp($opt{activate}) =~ s/\r//gr;
+  $t =~ s/\@([A-Z]+)\@/$v{$1} \/\/ die "$opt{activate}: unknown \@$1\@\n"/ge;
+  for my $line (split /\n/, $t) {
+    die "$opt{activate}: for $l->{repo}, a line is longer than DOS reads in a batch file (127): $line\n" if length $line > 127;
+  }
+  die "$opt{activate}: for $l->{repo}, PATH could have at most @{[ lang_max_path($l) ]} characters\n" if lang_max_path($l) < 40;
+  return $t =~ s/\n/\r\n/gr;
+}
+
+# Each language package's license under a source license, for
+# SOURCES.TXT, from a fetch's DEST.
+sub lang_license_text ($dest, @langs) {
+  my $out = '';
+  for my $l (@langs) {
+    my $head = "$l->{dir}: $l->{repo} $l->{tag} (commit $l->{commit}), $l->{spdx}";
+    my $t = slurp("$dest/licenses/" . lang_license($l)) =~ s/\r//gr;
+    $t =~ s/\n*\z/\n/;
+    $out .= "\n\n$head\n" . ('-' x length $head) . "\n\n$t";
+  }
+  return $out;
 }
 
 # A ZIP entry's DOS date and time, as YYYY-MM-DD HH:MM:SS; 1980-01-01
@@ -1636,10 +2126,11 @@ sub license_text ($dest, @programs) {
   return $out;
 }
 
-# Where the exact source of each program under a source license is: in
-# the release ZIP, and on GitHub, pinned by the lock.
-sub sources_text (@programs) {
-  return '' unless @programs;
+# Where the exact source of each program, and each language package
+# (issue #140), under a source license is: in the release ZIP, and on
+# GitHub, pinned by the lock.
+sub sources_text ($programs, $langs = []) {
+  return '' unless @$programs || @$langs;
   my $out = <<'END';
 Corresponding source
 --------------------
@@ -1651,7 +2142,8 @@ everyone who receives them. GR-DOS ships each one unchanged, as its
 project released it, and its source is that release's source archive,
 with the source of each library linked into it. These are the exact
 files, pinned by commit and SHA-256 in GR-DOS's dist16/lock, not a link to
-a branch that changes.
+a branch that changes. A language package is named by its directory
+under LANG.
 
 The release ZIP holds each archive in its SOURCE directory, as named
 below. A CF card or hard disk installed with GR-DOS holds this text in
@@ -1659,7 +2151,7 @@ C:\DOS\SOURCES.TXT, and a star16 disk in SOURCES.TXT, but not the
 archives: get them from the ZIP of the same GR-DOS release, or from GitHub
 at the addresses below, and check them with sha256sum.
 END
-  for my $p (@programs) {
+  for my $p (@$programs) {
     my $s = $p->{source};
     my $dir = 'SOURCE\\' . base($p->{name}) . '\\';
     $out .= "\n$p->{name}: $p->{repo} $p->{tag}, $p->{spdx}\n";
@@ -1678,12 +2170,81 @@ END
       $out .= "            in the ZIP: $dir$d->{asset}\n";
     }
   }
+  for my $l (@$langs) {
+    my $s = $l->{source};
+    my $url = "https://github.com/$l->{repo}/releases/download/$l->{tag}";
+    $out .= "\n$l->{dir}: $l->{repo} $l->{tag}, $l->{spdx}\n";
+    $out .= "  commit    $l->{commit}\n";
+    $out .= "  package   $url/$l->{asset}\n";
+    $out .= "            SHA-256 $l->{sha256}, in $LANGS\\$l->{dir} (C:\\$LANGS\\$l->{dir})\n";
+    $out .= "  source    $url/$s->{asset}\n";
+    $out .= "            SHA-256 $s->{sha256}, $s->{size} bytes\n";
+    $out .= "            in the ZIP: SOURCE\\$l->{dir}\\$s->{asset}\n";
+    $out .= "  build     $s->{build}, in the source archive\n";
+    $out .= "  license   $l->{license} in the source archive, and at the end of this file\n";
+  }
   return "$out\n";
 }
 
 sub cmd_notices ($dest) {
-  my($programs, $games) = read_lock_all();
-  print license_text($dest, @$programs), game_notices($dest, @$games);
+  my($programs, $games, $langs) = read_lock_all();
+  print license_text($dest, @$programs), game_notices($dest, @$games), lang_notices($dest, @$langs);
+}
+
+# Each language package's notices, as fetch staged them in DEST/LANG,
+# its repository's license among them (license-file=).
+sub lang_notices ($dest, @langs) {
+  my $out = '';
+  for my $l (@langs) {
+    for my $x ($l->{notices}->@*) {
+      my $head = "$LANGS\\" . ($x->{path} =~ tr{/}{\\}r) . ": $x->{what}";
+      my $t = slurp("$dest/$LANGS/$x->{path}") =~ s/\r//gr;
+      $t =~ s/\n*\z/\n/;
+      $out .= "\n\n$head\n" . ('-' x length $head) . "\n\n$t";
+    }
+  }
+  return $out;
+}
+
+# README.txt's section on the language packages, or nothing without one.
+sub langs_text ($programs, @langs) {
+  return '' unless @langs;
+  my $eg = "C:\\$LANGS\\$langs[0]{dir}";
+  my $prog = base($langs[0]{exe});
+  my $out = <<"END";
+Languages
+---------
+
+$LANGS holds programming languages, each the release of the GitHub project
+named below, unpacked unchanged in a directory of its own, beside a
+script that GR-DOS adds, which puts that directory on the PATH. They are
+not on the PATH until you run the script, in each session that needs
+them; nothing runs it at boot. A CF card or hard disk installed with
+GR-DOS's deploy-cf has them in C:\\$LANGS. To install them yourself, copy
+the whole $LANGS directory, as it is, to C:\\$LANGS (the scripts name that
+directory), beside anything already there. Then, for instance:
+
+  $eg
+  $prog
+
+The script adds its directory to the end of PATH, once however often it
+runs, and changes nothing if PATH is too long for a batch file's line or
+the environment is full. Each program also runs by its full name with no
+script, such as $eg\\$langs[0]{exe}.
+END
+  for my $l (@langs) {
+    my $url = "https://github.com/$l->{repo}/releases/download/$l->{tag}";
+    $out .= "\n$l->{repo} $l->{tag}, $l->{spdx}\n";
+    $out .= "  commit    $l->{commit}\n";
+    $out .= "  archive   $url/$l->{asset}\n";
+    $out .= "            SHA-256 $l->{sha256}, $l->{size} bytes\n";
+    $out .= "  source    $url/$l->{source}{asset}, in SOURCE\\$l->{dir} (BIN\\$SOURCES)\n" if $l->{source};
+    $out .= sprintf "  %-26s %s\n", "$LANGS\\$l->{dir}.BAT",
+      "puts $LANGS\\$l->{dir} on the PATH (PATH of at most " . lang_max_path($l) . ' characters)';
+    $out .= sprintf "  %-26s %s\n", "$LANGS\\$l->{dir}\\$l->{exe}", 'the program';
+    $out .= sprintf "  %-26s %s\n", "$LANGS\\" . ($_->{path} =~ tr{/}{\\}r), $_->{what} for $l->{notices}->@*;
+  }
+  return "$out\n";
 }
 
 sub dos_path ($path) { "$GAMES\\" . ($path =~ tr{/}{\\}r) }
@@ -1762,12 +2323,13 @@ END
 
 # Check a packaged distribution, DIR: the release ZIP's tree (README.txt,
 # BIN and SOURCE) or the CF install's files (no BIN), against the
-# lock and what fetch staged in DEST. Each program under a source license
-# must be there with its source, and its licenses in full, and nothing else
-# may be in SOURCE.
+# lock and what fetch staged in DEST. Each program and language package
+# under a source license must be there with its source, and its licenses
+# in full, and nothing else may be in SOURCE.
 sub cmd_check_dist ($dir, $dest) {
-  my($programs, $games) = read_lock_all();
+  my($programs, $games, $langs) = read_lock_all();
   my @s = sourced($programs);
+  my @sl = grep { $_->{source} } @$langs;
   my $cf = !-d "$dir/BIN";
   my $bin = $cf ? $dir : "$dir/BIN";
   my $norm = sub ($t) { $t =~ s/\r//gr };
@@ -1782,7 +2344,7 @@ sub cmd_check_dist ($dir, $dest) {
     push @problems, "$bin/$l->{name} is not the license of $p->{name} dist16/lock pins ($l->{asset})"
       unless $sha->("$bin/$l->{name}") eq $l->{sha256};
   }
-  if(!@s) {
+  if(!@s && !@sl) {
     push @problems, "$bin/$SOURCES: no program has a source license, but it exists" if -e "$bin/$SOURCES";
     push @problems, "$dir/SOURCE: no program has a source license, but it exists" if -e "$dir/SOURCE";
   } else {
@@ -1810,6 +2372,23 @@ sub cmd_check_dist ($dir, $dest) {
         push @problems, "the license text of $p->{name} ($p->{spdx}) is missing"
           unless $t =~ /^\Q$p->{name}: $p->{repo} $p->{tag} (commit $p->{commit}), $p->{spdx}\E$/m;
       }
+    }
+    # A language package's source, in SOURCE\DIR, named in each text, with
+    # its license in full: under its commit in SOURCES.TXT, and as the
+    # package's own copy in README.txt (lang-notice).
+    for my $l (@sl) {
+      my $x = $l->{source};
+      my $path = "SOURCE/$l->{dir}/$x->{asset}";
+      $want{$path} = 1;
+      push @problems, "$dir/$path is not the source dist16/lock pins" if !$cf && $sha->("$dir/$path") ne $x->{sha256};
+      my $lic = $norm->(slurp("$dest/licenses/" . lang_license($l))) =~ s/\n*\z//r;
+      for my $t (@texts) {
+        push @problems, "the source text does not give $x->{asset}'s SHA-256" unless index($t, $x->{sha256}) >= 0;
+        push @problems, "the source text does not name $LANGS\\$l->{dir}" unless $t =~ /^\Q$l->{dir}: $l->{repo} $l->{tag}, $l->{spdx}\E$/m;
+        push @problems, "the license of $LANGS\\$l->{dir} ($l->{spdx}) is not in full in the source text" unless index($t, $lic) >= 0;
+      }
+      push @problems, "$bin/$SOURCES does not have the license of $LANGS\\$l->{dir} under its commit"
+        if -f "$bin/$SOURCES" && $texts[0] !~ /^\Q$l->{dir}: $l->{repo} $l->{tag} (commit $l->{commit}), $l->{spdx}\E$/m;
     }
     if(!$cf) {
       for my $f (sort map { s{^\Q$dir\E/}{}r } files_under("$dir/SOURCE")) {
@@ -1852,7 +2431,50 @@ sub cmd_check_dist ($dir, $dest) {
       }
     }
   }
+  # The languages (issue #140): exactly the files the lock pins, and each
+  # one's activation script as fetch wrote it, in LANG; the CF install's
+  # manifest of them; and the ZIP's README with each one and its notices.
+  my $ldir = "$dir/$LANGS";
+  if(!@$langs) {
+    push @problems, "$ldir: dist16/lock has no lang, but it exists" if -e $ldir;
+    push @problems, "$dir/$LANGS_MANIFEST: dist16/lock has no lang, but it exists" if -e "$dir/$LANGS_MANIFEST";
+  } else {
+    my %want;
+    for my $l (@$langs) {
+      my $bat = "$LANGS/$l->{dir}.BAT";
+      $want{$bat} = 1;
+      push @problems, "$dir/$bat is not the activation script of $l->{repo} fetch wrote"
+        unless -f "$dir/$bat" && $sha->("$dir/$bat") eq $sha->("$dest/$bat");
+      for my $f ($l->{files}->@*) {
+        $want{"$LANGS/$f->{path}"} = 1;
+        push @problems, "$dir/$LANGS/$f->{path} is not the file of $l->{repo} $l->{tag} dist16/lock pins"
+          unless $sha->("$dir/$LANGS/$f->{path}") eq $f->{sha256};
+      }
+    }
+    for my $f (sort map { s{^\Q$dir\E/}{}r } files_under($ldir)) {
+      push @problems, "$dir/$f is not a lang file dist16/lock pins" unless $want{$f};
+    }
+    if($cf) {
+      push @problems, "$dir/$LANGS_MANIFEST is not the languages' manifest fetch wrote"
+        unless -f "$dir/$LANGS_MANIFEST" && $sha->("$dir/$LANGS_MANIFEST") eq $sha->("$dest/$LANGS_MANIFEST");
+    } else {
+      my $readme = $norm->(slurp("$dir/README.txt"));
+      for my $l (@$langs) {
+        push @problems, "README.txt does not name the lang $l->{repo} $l->{tag}"
+          unless $readme =~ /^\Q$l->{repo} $l->{tag}, $l->{spdx}\E$/m;
+        for my $x ($l->{notices}->@*) {
+          my $t = $norm->(slurp("$dest/$LANGS/$x->{path}")) =~ s/\n*\z//r;
+          push @problems, "README.txt does not have the notice $LANGS\\" . ($x->{path} =~ tr{/}{\\}r) . " of $l->{repo} in full"
+            unless index($readme, $t) >= 0;
+        }
+      }
+    }
+  }
   die join('', map { "$_\n" } @problems) if @problems;
+  if(@$langs) {
+    say "$dir: $LANGS with " . join(', ', map { "$_->{repo} $_->{tag} (" . scalar($_->{files}->@*) . " files, $_->{dir}.BAT)" } @$langs);
+    say "$dir: " . join(', ', map { "$LANGS\\$_->{dir} ($_->{spdx})" } @sl) . ' with source and license' if @sl;
+  }
   if(@$games) {
     say "$dir: $GAMES with " . join(', ', map { "$_->{repo} $_->{tag} (" . scalar($_->{files}->@*) . ' files)' } @$games);
   }
@@ -1874,15 +2496,16 @@ sub files_under ($dir) {
 
 sub main (@args) {
   GetOptionsFromArray(\@args, \%opt, 'config=s', 'lock=s', 'cache=s', 'api=s', 'github=s', 'raw=s', 'reserved=s',
-    'game-max-file=i', 'game-max-total=i')
-    or die "usage: scripts/dist16 [OPTIONS] resolve|check|fetch DEST|list|notices DEST|bin-list|sources|games|games-list|check-dist DIR DEST\n";
+    'game-max-file=i', 'game-max-total=i', 'activate=s')
+    or die "usage: scripts/dist16 [OPTIONS] resolve|check|fetch DEST|list|notices DEST|bin-list|sources|games|games-list|langs|langs-list|check-dist DIR DEST\n";
   my $cmd = shift(@args) // '';
   if($cmd eq 'resolve' || $cmd eq 'check') {
     my $c = read_config($opt{config});
     my($results, $notes) = resolve_all($c);
     my $games = resolve_games($c, $results, $notes);
-    report($results, $notes, $games);
-    my $text = lock_text($results, $games);
+    my $langs = resolve_langs($c, $results, $notes);
+    report($results, $notes, $games, $langs);
+    my $text = lock_text($results, $games, $langs);
     if($cmd eq 'resolve') {
       spew($opt{lock}, $text);
       say "wrote $opt{lock}";
@@ -1905,16 +2528,29 @@ sub main (@args) {
     return 0;
   }
   if($cmd eq 'list') {
-    my $programs = read_lock();
+    my($programs, undef, $langs) = read_lock_all();
     for my $p (@$programs) {
       say $p->{name};
       say $p->{license_asset}{name} if $p->{license_asset};
     }
-    say $SOURCES if sourced($programs);
+    say $SOURCES if sourced($programs) || grep { $_->{source} } @$langs;
     return 0;
   }
   if($cmd eq 'sources') {
-    print sources_text(sourced(read_lock()));
+    my($programs, undef, $langs) = read_lock_all();
+    print sources_text([ sourced($programs) ], [ grep { $_->{source} } @$langs ]);
+    return 0;
+  }
+  if($cmd eq 'langs') {
+    my($programs, undef, $langs) = read_lock_all();
+    print langs_text($programs, @$langs);
+    return 0;
+  }
+  if($cmd eq 'langs-list') {
+    my(undef, undef, $langs) = read_lock_all();
+    for my $l (@$langs) {
+      say "$LANGS/$_" for "$l->{dir}.BAT", map { $_->{path} } $l->{files}->@*;
+    }
     return 0;
   }
   if($cmd eq 'games') {
@@ -1937,17 +2573,17 @@ sub main (@args) {
   }
   if($cmd eq 'bin-list') {
     my %skip = map { uc($_) => 1 } @args;
-    my $programs = read_lock();
+    my($programs, undef, $langs) = read_lock_all();
     for my $p (grep { !$skip{$_->{name}} } @$programs) {
       printf "  BIN\\%-12s from %s %s, %s\n", $p->{name}, $p->{repo}, $p->{tag}, $p->{spdx};
       printf "  BIN\\%-12s %s's license notice, the release's %s\n", $p->{license_asset}{name}, $p->{name}, $p->{license_asset}{asset}
         if $p->{license_asset};
     }
-    printf "  BIN\\%-12s where to get the source of %s\n", $SOURCES, join ', ', map { $_->{name} } sourced($programs)
-      if sourced($programs);
+    my @s = ((map { $_->{name} } sourced($programs)), map { "$LANGS\\$_->{dir}" } grep { $_->{source} } @$langs);
+    printf "  BIN\\%-12s where to get the source of %s\n", $SOURCES, join ', ', @s if @s;
     return 0;
   }
-  die "usage: scripts/dist16 [OPTIONS] resolve|check|fetch DEST|list|notices DEST|bin-list|sources|games|games-list|check-dist DIR DEST\n";
+  die "usage: scripts/dist16 [OPTIONS] resolve|check|fetch DEST|list|notices DEST|bin-list|sources|games|games-list|langs|langs-list|check-dist DIR DEST\n";
 }
 
 my $rc = eval { main(@ARGV) };
