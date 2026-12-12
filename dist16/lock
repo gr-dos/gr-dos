@@ -17,6 +17,12 @@
 # game REPO TAG COMMIT ASSET SIZE SHA256 SPDX LICENSE LICENSE_SHA256
 # file REPO PATH SIZE SHA256
 # game-notice REPO PATH WHAT
+# and after the games, each language package (dist16/config lang), its
+# source under a source license, the files it unpacks under LANG, and the
+# notices among them (lang-notice):
+# lang REPO TAG COMMIT ASSET SIZE SHA256 SPDX LICENSE LICENSE_SHA256 DIR EXE
+# lang-source REPO ASSET SIZE SHA256 BUILD
+# lang-notice REPO PATH WHAT
 skip gr-dos/agi16 unavailable no release
 program gr-dos/cat16 v0.02 1752f2c749fd818f49932101e3b679daf70569d2 cat.exe CAT.EXE 5678 7188c564c6413331c87b908f5baff876f42ced029b6d0027c7af380ff67bac12 MIT LICENSE a22780350c1d4bc362d0a348892255666e54e529a4d5d1999b38c1f68949dbfe
 program gr-dos/crcsum16 v0.03 87ccbadf42e14f23a8ca44b9efd394008d8e3f07 crcsum.exe CRCSUM.EXE 5948 0684f5394538d492c4e1b6216ffe32d5f463acb450569ce18dbc573de5ff6df1 MIT LICENSE a22780350c1d4bc362d0a348892255666e54e529a4d5d1999b38c1f68949dbfe
@@ -41,7 +47,7 @@ program gr-dos/patch16 v0.02 18fde41aaa8539123f6bbdf2f112a2dd13c72a92 patch.exe 
 source gr-dos/patch16 patch16-0.02-src.tar.gz 153208 d1283e164742e59d545f04ae68e65db41dc429ac8558f060864144e06625b397 BUILDING.md
 notice gr-dos/patch16 NOTICE 71c0f3235d97204d9b8256b75d9b33256eda92ecc9f3d3abdd88dc3df5139bc0
 depend gr-dos/patch16 gr-dos/libc16 v0.05 b56c7fe3e0df324a470f5ad74ed8a0f3035d0a5b libc16-0.05-src.tar.gz 183198 627050a5e57cd561c36eba28852f1f16702117979a9e690049699797af0d7fd1 MIT LICENSE a22780350c1d4bc362d0a348892255666e54e529a4d5d1999b38c1f68949dbfe
-skip gr-dos/perl16 unavailable no release
+skip gr-dos/perl16 excluded a language package (dist16/config lang), in LANG
 program gr-dos/retrofetch16 v0.01 20306d863206caa856eaab146ede39e7dfd12dff retrofch.exe RETROFCH.EXE 18234 5565a639b14cd6db2114adb1d50993c76c4ae77f586cf80f65db52b5cf5d9c47 MIT LICENSE a22780350c1d4bc362d0a348892255666e54e529a4d5d1999b38c1f68949dbfe
 program gr-dos/tail16 v0.01 9b60e8c64d2be7409842a366d1853b3a0cddd7d1 tail.com TAIL.COM 2853 19cf40f438d3c09c0b954865181c40ed694e718eda9d8364f633270ffa969626 MIT LICENSE a22780350c1d4bc362d0a348892255666e54e529a4d5d1999b38c1f68949dbfe
 program gr-dos/tar16 v0.03 674ad72e06edcf621ff8378ab5b2f80df1874055 tar.exe TAR.EXE 20758 430e8b6252ad63ea91cd682e7a6187214cb178baf21f0b11ebe30714e852049d MIT LICENSE a22780350c1d4bc362d0a348892255666e54e529a4d5d1999b38c1f68949dbfe
@@ -70,3 +76,34 @@ file gr-dos/zork123 ZORK3.BAT 275 bab5e1f45a82edda707d1b184040f69ded88b604e4fde0
 game-notice gr-dos/zork123 ZORK123/LICENSE.TXT Microsoft's MIT license, for the story files
 game-notice gr-dos/zork123 ZORK123/ZORK123.LIC zork123's MIT license, for the launchers and the packaging
 game-notice gr-dos/zork123 ZORK123/PROVENAN.TXT where each story file comes from: repository, commit, path and SHA-256
+lang gr-dos/perl16 v0.01 d9c6b9dae591d72f14cf54dade084f539cc8f4c6 perl16-0.01-dos.zip 174950 873ecfed90a686d0458bc86d9fe9a54955aad611b0053f466a870059e2e0976f GPL-1.0-or-later COPYING b3b511d19c75500f83604bcb37582d3c28d505dc3484cfd8d4dff801b2cf3e55 PERL16 PERL.EXE
+lang-source gr-dos/perl16 perl16-0.01-src.zip 2787714 e23c1630acfde215189eb9b87466b566e21eecf28c9aba1d21b35add57f7be4a README.md
+file gr-dos/perl16 PERL16/COPYING 12735 772618e7311aaa339fa0c344e1c1cd11b789d0f2bb5042cffaff7b70cd07c4e8
+file gr-dos/perl16 PERL16/DOS.TXT 12663 8022ffabbfc5437f4c03c6e5a9d469376e4aa7fd73dd7589a06b32d12df80ebb
+file gr-dos/perl16 PERL16/LIB/ABBREV.PL 551 814d55fa308aef2e25f2e93a67c32a0f8177ee1a5a71762bf1ecb724b5f3f550
+file gr-dos/perl16 PERL16/LIB/BIGFLOAT.PL 6785 835a2f30239c006b2c50da4b3d0c8e865c48e79c75e81f2d767c8069be75f699
+file gr-dos/perl16 PERL16/LIB/BIGINT.PL 7683 073152b860b64ad907de64e771d7e1e8a990ebde54b9c281483397ba9ee80bfc
+file gr-dos/perl16 PERL16/LIB/BIGRAT.PL 4168 e27f620ccd30cbc8a04f70441664f398ee34569921c00ab1624ea0b851f50afe
+file gr-dos/perl16 PERL16/LIB/CACHEOUT.PL 839 ada4ec1587e7666104bddb6b068c28fa5f3b6ce68652654d42203b07e911dd6b
+file gr-dos/perl16 PERL16/LIB/COMPLETE.PL 2129 bf262b83cf419c2d1172fd081fb8528dbb7cfd6021bccf7042fdccca035a1f4f
+file gr-dos/perl16 PERL16/LIB/CTIME.PL 1333 0a0d2e9068c844aae7b34eb45d4d542d0a580425866a23d3161d7ca85c6dbe04
+file gr-dos/perl16 PERL16/LIB/DUMPVAR.PL 803 8c0cd7741a191215c5742a51c9e7d085fa151a0203a29a59df8b45fb1d6630ab
+file gr-dos/perl16 PERL16/LIB/FLUSH.PL 368 adf801bde1e7d97d5605b3d137ba9c11b1a8e6be9b93ae0da2caa09753a5c6cf
+file gr-dos/perl16 PERL16/LIB/GETOPT.PL 1029 06adad0833629a6f3d0506bbaa907cd5905f47b113dcae47cac9db7f1839e383
+file gr-dos/perl16 PERL16/LIB/GETOPTS.PL 902 d35322d35aa092c31dfab70c85bfdae3922d35474e4a06d4e98ef26febbfb0da
+file gr-dos/perl16 PERL16/LIB/IMPORTEN.PL 351 105a73a561e1d89a9e33940141766aa1cd023a9bb4593aaa855381ce2d0ab401
+file gr-dos/perl16 PERL16/LIB/LOOK.PL 1018 d0cf1040e75283a6a31e652d1f0a8218e48c468bd483e7168b7916fb9dbfb4a6
+file gr-dos/perl16 PERL16/LIB/PERLDB.PL 14311 658da2c183aafd4e4d51321e09be0d13c2b6a7c7a8c140bc3e918983b02bf3e3
+file gr-dos/perl16 PERL16/LIB/PWD.PL 1079 bdcb7055ac029e97e6b9fbf2ae9d3efc7cc5b35ba072d758517d40e0064da079
+file gr-dos/perl16 PERL16/LIB/STAT.PL 654 a4a3f06edb3b85c3a129cabe8fcf273859645153895d17ac54f800fe19f24032
+file gr-dos/perl16 PERL16/LIB/TERMCAP.PL 3641 31037657157a6b1a42815eecefe4a1f9e43aaa7a9231a44ed072f684f5a46cb1
+file gr-dos/perl16 PERL16/LIB/VALIDATE.PL 3799 721fd780cfd01fd4583b825b494471c91aeb4145481f50bbd020de019b15cff3
+file gr-dos/perl16 PERL16/LIBC16.TXT 1090 9be140b9f624f623eda303b1c504380471bd14baa725231060abe91a4e5ed18d
+file gr-dos/perl16 PERL16/LIBK16.TXT 1090 9be140b9f624f623eda303b1c504380471bd14baa725231060abe91a4e5ed18d
+file gr-dos/perl16 PERL16/PERL.EXE 269060 4d8b39d18117b7f6835ee0cfc01fcc87da89a9efd3a5718cc87a155783e3c1dd
+file gr-dos/perl16 PERL16/PERL.TXT 8194 26956b420ebae3b218af60f314ec9cad3387dc4e5d980b5ef5e0a6565e415f72
+file gr-dos/perl16 PERL16/README.TXT 2477 5682f5c7a35cc84cd70e2f1ee6616ebc8c21353bdc5fc194d7bfd5744db4461c
+lang-notice gr-dos/perl16 PERL16/COPYING the GNU General Public License, version 1, Perl's license
+lang-notice gr-dos/perl16 PERL16/PERL.TXT Perl 3.044's README, with its copyright and license
+lang-notice gr-dos/perl16 PERL16/LIBC16.TXT libc16's MIT license, for its parts in PERL.EXE
+lang-notice gr-dos/perl16 PERL16/LIBK16.TXT libkitchen16's MIT license, for its parts in PERL.EXE
