@@ -8,7 +8,7 @@ use Digest::SHA qw( sha256_hex );
 use File::Basename qw( dirname );
 use File::Path qw( make_path remove_tree );
 use lib dirname(realpath(__FILE__)) . '/lib';
-use GRDOS::Games qw( read_games_manifest );
+use GRDOS::Games qw( read_package_manifest );
 
 # ABSTRACT: Run DOSBox-X with GR-DOS's full distribution in C:\DOS
 
@@ -41,6 +41,12 @@ changes the build.
 
 The games of F<CFDIR/games.txt>, as a CF install's C:\GAMES has them
 (issue #133), copied afresh each time too.
+
+=item F<C/LANG>
+
+The language packages of F<CFDIR/lang.txt>, as a CF install's C:\LANG
+has them (issue #140), with their activation scripts, such as
+F<C:\LANG\PERL16.BAT>; copied afresh each time, and not on the PATH.
 
 =item F<D>
 
@@ -168,13 +174,16 @@ if($intercepts) {
 for my $f (@files) {
   copy("$cf/$f", "$work/C/DOS/$f") or die "$cf/$f: $!\n";
 }
-# The games, in C:\GAMES as on a CF install (issue #133, docs/games.md):
-# games.txt read and checked as deploy-cf does (GRDOS::Games), so no path
-# leaves C/GAMES, and each file checked against its SHA-256.
-if(-f "$cf/games.txt") {
-  for my $g (read_games_manifest("$cf/games.txt")->@*) {
+# The games, in C:\GAMES as on a CF install (issue #133, docs/games.md),
+# and the languages, in C:\LANG (issue #140, docs/lang.md): games.txt and
+# lang.txt read and checked as deploy-cf does (GRDOS::Games), so no path
+# leaves C/GAMES or C/LANG, and each file checked against its SHA-256.
+for my $m ([ 'GAMES', 'games.txt' ], [ 'LANG', 'lang.txt' ]) {
+  my($root, $manifest) = @$m;
+  next unless -f "$cf/$manifest";
+  for my $g (read_package_manifest("$cf/$manifest", $root)->@*) {
     my $data = slurp("$cf/$g->{path}");
-    die "$cf/$g->{path}: does not match games.txt\n" unless length $data == $g->{size} && sha256_hex($data) eq $g->{sha256};
+    die "$cf/$g->{path}: does not match $manifest\n" unless length $data == $g->{size} && sha256_hex($data) eq $g->{sha256};
     make_path("$work/C/" . ($g->{path} =~ s{/[^/]+\z}{}r));
     spew("$work/C/$g->{path}", $data);
   }
@@ -185,6 +194,8 @@ spew("$work/dosbox-x.conf", config(
   'ECHO The DOS kernel and shell are DOSBox-X, not GR-DOS (docs/run-dosbox.md).',
   'ECHO DOSBox-X runs its own ATTRIB and MORE: type C:\\DOS\\ATTRIB and C:\\DOS\\MORE.',
   (-f "$cf/games.txt" ? 'ECHO The games are in C:\\GAMES; saves go in D:\\SAVES (GRSAVE).' : ()),
+  (map { "ECHO Languages are in C:\\LANG: C:\\LANG\\$_ puts C:\\LANG\\$_ on the PATH." }
+    grep { defined } (-f "$cf/lang.txt" ? slurp("$cf/lang.txt") =~ m{  LANG/([^/\s]+)\.BAT$}m : ())),
   'ECHO ON',
 ));
 exec $dosbox, '-conf', "$work/dosbox-x.conf", '-fastlaunch', @args or die "$dosbox: $!\n";

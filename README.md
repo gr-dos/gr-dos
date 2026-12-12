@@ -23,11 +23,14 @@ carry the DOS programs of the [gr-dos](https://github.com/gr-dos) organization's
 and disk imaging. They are found on GitHub
 and pinned in `dist16/lock` ([`docs/dist16.md`](docs/dist16.md)), and games in
 `GAMES`, `C:\GAMES` on a CF install: Infocom's original Zork I, II and III,
-played with z16, saving to `D:\SAVES` ([`docs/games.md`](docs/games.md)). Apart from the GR-DOS branding of the
+played with z16, saving to `D:\SAVES` ([`docs/games.md`](docs/games.md)), and
+programming languages in `LANG`, `C:\LANG` on a CF install, each put on
+the `PATH` only when its script is run: Perl 3.044 from perl16, with
+`C:\LANG\PERL16` ([`docs/lang.md`](docs/lang.md)). Apart from the GR-DOS branding of the
 banner, `VER` and FDISK's menu (`patches/branding`), and the kernel's GR-DOS
 identification call (`patches/kernel`, [`docs/grver.md`](docs/grver.md)), the kernel's
 file name, GRDOS.SYS, in the boot sector, SYS, FORMAT and BACKUP (`patches/kernel`), and GR-DOS's fixes to
-MORE and DIR (`patches/utilities`), the binaries of the
+MORE, DIR and COMMAND.COM's batch files (`patches/utilities`), the binaries of the
 assembly sources are byte-identical to the original MASM/LINK build; ATTRIB,
 MEM, FDISK, FC, JOIN, SUBST, BACKUP, RESTORE, FILESYS and REPLACE, which are C, are built with Open Watcom C and GR-DOS's own C
 runtime ([`docs/m4-utilities.md`](docs/m4-utilities.md)). See
@@ -219,10 +222,13 @@ gr-dos-VERSION/
 │   ├── SOURCES.TXT   only with a *16 program under the GPL or another
 │   │                 source license: where its source is, and its license
 │   └── AUTOEXEC.BAT
-├── SOURCE/           only then: each such program's source archives
+├── SOURCE/           only then: each such program's or language's source archives
 ├── GAMES/            the game packages dist16/lock pins (docs/games.md):
 │   ├── ZORK1.BAT, ZORK2.BAT, ZORK3.BAT   launchers
 │   └── ZORK123/      the Zork story files, with their licenses and provenance
+├── LANG/             the languages dist16/lock pins (docs/lang.md):
+│   ├── PERL16.BAT    puts LANG\PERL16 on the PATH, when run
+│   └── PERL16/       PERL.EXE, its LIB, and their licenses
 ├── BUILDINFO         the commit and tool versions
 ├── SHA256SUMS        checksums of the files in the ZIP
 └── LOGS/
@@ -290,6 +296,9 @@ debugging, the unpacked tree, the logs and the QEMU output of each test
 - [`docs/games.md`](docs/games.md): the games, in `GAMES` and `C:\GAMES`:
   the package contract, saves in `GRSAVE`, and how a game is pinned,
   checked and shipped.
+- [`docs/lang.md`](docs/lang.md): the languages, in `LANG` and `C:\LANG`:
+  activating one with its script, its limits, installing, and how a
+  language is pinned, checked and shipped.
 - [`docs/run-dosbox.md`](docs/run-dosbox.md): `make run-dosbox`, the
   commands DOSBox-X runs itself, and what works there; and `make
   run-dosbox-cf` and the floppy targets, which boot GR-DOS.

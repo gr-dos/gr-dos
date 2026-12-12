@@ -16,7 +16,7 @@ release.
 |---|---|---|
 | `make dist16-resolve` | finds the repositories, checks their releases, rewrites `dist16/lock` and reports what it included and left out | GitHub API, downloads |
 | `make dist16-check` | the same report, plus how the lock differs from what `resolve` would write (exit 1 if it does) | GitHub API, downloads |
-| `make` (`scripts/dist16 fetch`) | downloads what the lock pins into `build/tools/dist16`, checks it, and stages it in `build/linux/dist16` (the game packages unpacked in its `GAMES`) | only for files not already cached and verified |
+| `make` (`scripts/dist16 fetch`) | downloads what the lock pins into `build/tools/dist16`, checks it, and stages it in `build/linux/dist16` (the game packages unpacked in its `GAMES`, the languages in its `LANG`) | only for files not already cached and verified |
 | `make test-dist16` | the tests, against a fake GitHub | none |
 
 ## What is shipped
@@ -78,6 +78,20 @@ it, after the programs. [games.md](games.md) has the package contract,
 the config and lock lines, and how they are checked and shipped. The
 current lock ships gr-dos/zork123 v0.02, Zork I, II and III, for Z16.EXE
 (gr-dos/z16 v0.02).
+
+### Language packages
+
+`dist16/config` also names language packages, one by one (issue #140): a
+release's ZIP of one directory, which unpacks into the release ZIP's
+`LANG` and a CF install's `C:\LANG`, beside a script dist16 generates
+from [`dist16/activate.bat`](../dist16/activate.bat) that puts it on the
+`PATH`, never into `C:\DOS`, a floppy or a star16 disk. The lock pins
+each one's release, source under a source license, and every file, after
+the games. A language's repository is never discovered as a program.
+[lang.md](lang.md) has the package contract, the `lang` and `lang-notice`
+lines, the script, and how they are checked and shipped. The current lock
+ships gr-dos/perl16 v0.01, Perl 3.044, under the GPL version 1 or later
+by a license-override, with its source.
 
 ## Discovery
 
@@ -675,6 +689,16 @@ downloads and raw files. It needs no network. It covers:
   is not among its `game-notice` lines among them. `test-deploy-cf`'s
   `failures` run checks that deploy-cf and run-dosbox refuse a malformed
   `games.txt`.
+- **Language packages (issue #140):** a language named in the config,
+  under the GPL by a license-override, with its source, resolved, locked,
+  in no program list, fetched (offline too) into `LANG` with its
+  generated script (DOS line ends, every placeholder filled, no line over
+  127 characters, its checks and limit), `lang.txt` and its source in
+  `source`, described by `langs`, `sources` and `notices`, and checked
+  by `check-dist` in the ZIP and CF layouts; each refusal
+  [lang.md](lang.md#tests) lists, and the lock refused against the
+  config: a lang it does not name or lacks, another directory, release,
+  license, source or notices, no program, and lines out of place.
 - **Determinism and reproducibility:** resolve gives the same lock twice;
   `check` reports a new release as drift without changing the lock;
   `fetch` reproduces the files offline from the cache, refuses a corrupt

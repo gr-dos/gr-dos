@@ -27,7 +27,8 @@ CF    := $(BUILD)/cf
 # (patches/kernel, issue #46) and the kernel's own file name, GRDOS.SYS
 # (issue #126), then GR-DOS's changes to the assembly
 # utilities and COMMAND.COM, such as MORE with a file name (patches/utilities,
-# issue #34) and DIR with a switch before the filespec (issue #91).
+# issue #34), DIR with a switch before the filespec (issue #91) and a
+# batch line cut inside a %VARIABLE% (issue #140).
 PATCHES := $(sort $(wildcard patches/branding/*.patch)) $(sort $(wildcard patches/kernel/*.patch)) \
 	$(sort $(wildcard patches/utilities/*.patch))
 
@@ -239,7 +240,9 @@ $(if $(filter $(TICO),$(DIST16_FILES)),,$(error dist16/lock has no TICO.EXE))
 # The game packages (issue #133, docs/games.md), which dist16/lock also
 # pins, are fetched with the programs and unpacked in $(DIST16)/GAMES, for
 # the ZIP's GAMES and C:\GAMES; never in DIST16_FILES, so on no floppy or
-# star16 disk.
+# star16 disk. So are the language packages (issue #140, docs/lang.md), in
+# $(DIST16)/LANG with their activation scripts (dist16/activate.bat), for
+# the ZIP's LANG and C:\LANG.
 
 # The star16 disks (scripts/mkstar16): data floppies, not bootable, with
 # every *16 program, TICO too, and nothing else. Which formats there are
@@ -743,13 +746,16 @@ dist: all release/README.txt LICENSE v4.0/LICENSE scripts/mkzip $(BUILD)/libc16.
 	cp $(CORE) $(ALL_FILES) $(DIST)/$(NAME)/BIN/
 	if [ -d $(DIST16)/source ]; then cp -R $(DIST16)/source $(DIST)/$(NAME)/SOURCE; fi
 	if [ -d $(DIST16)/GAMES ]; then cp -R $(DIST16)/GAMES $(DIST)/$(NAME)/GAMES; fi
+	if [ -d $(DIST16)/LANG ]; then cp -R $(DIST16)/LANG $(DIST)/$(NAME)/LANG; fi
 	scripts/dist16 bin-list $(notdir $(TICO)) > $(BUILD)/dist16-bin.txt
 	scripts/dist16 sources > $(BUILD)/dist16-sources.txt
 	scripts/dist16 games > $(BUILD)/dist16-games.txt
+	scripts/dist16 langs > $(BUILD)/dist16-langs.txt
 	{ \
 	  sed -e '/^@DIST16@$$/{r $(BUILD)/dist16-bin.txt' -e 'd;}' \
 	    -e '/^@DIST16_SOURCES@$$/{r $(BUILD)/dist16-sources.txt' -e 'd;}' \
 	    -e '/^@DIST16_GAMES@$$/{r $(BUILD)/dist16-games.txt' -e 'd;}' \
+	    -e '/^@DIST16_LANGS@$$/{r $(BUILD)/dist16-langs.txt' -e 'd;}' \
 	    -e 's/@VERSION@/$(VERSION)/g' release/README.txt; \
 	  printf '\n\nGR-DOS\n------\n\n'; cat LICENSE; \
 	  printf '\n\nMS-DOS 4.00 source (v4.0/LICENSE)\n---------------------------------\n\n'; cat v4.0/LICENSE; echo; \
@@ -1243,7 +1249,8 @@ $(foreach f,$(FORMATS),$(eval $(call image_rules,$(f))))
 # with their manifest, the boot sector, FDISK's master boot record and
 # VERSION; and the game packages dist16/lock pins (issue #133,
 # docs/games.md), for C:\GAMES, in GAMES with their own manifest,
-# games.txt. The manifest is that of a 2.88 MB image of them, so that the
+# games.txt, and the language packages (issue #140, docs/lang.md), for
+# C:\LANG, in LANG with lang.txt. The manifest is that of a 2.88 MB image of them, so that the
 # files are stamped as on the floppies; with EDIT.EXE they no longer fit
 # on a 1.44 MB one, and the manifest does not depend on the format.
 $(CF)/manifest.txt: $(CORE) $(ALL_FILES) $(SRC)/CMD/FDISK/FDBOOT.BIN VERSION scripts/mkimage \
@@ -1253,6 +1260,7 @@ $(CF)/manifest.txt: $(CORE) $(ALL_FILES) $(SRC)/CMD/FDISK/FDBOOT.BIN VERSION scr
 	scripts/mkimage --format 2880 $(BUILD)/all-files.img $(SRC) $(ALL_FILES)
 	cp $(CORE) $(filter-out %/AUTOEXEC.BAT,$(ALL_FILES)) $(SRC)/CMD/FDISK/FDBOOT.BIN VERSION $(CF)/
 	if [ -d $(DIST16)/GAMES ]; then cp -R $(DIST16)/GAMES $(CF)/GAMES && cp $(DIST16)/games.txt $(CF)/; fi
+	if [ -d $(DIST16)/LANG ]; then cp -R $(DIST16)/LANG $(CF)/LANG && cp $(DIST16)/lang.txt $(CF)/; fi
 	scripts/image-manifest $(BUILD)/all-files.img | grep -v '  AUTOEXEC\.BAT$$' > $@.tmp
 	rm $(BUILD)/all-files.img
 	scripts/dist16 check-dist $(CF) $(DIST16)
@@ -1275,7 +1283,7 @@ $(TESTS)/star16.img: $(CORE) $(SRC)/CMD/COMP/COMP.COM $(TICO) $(TESTS)/autoexec-
 
 # The *16 programs; a verified copy in build/tools/dist16 is not downloaded
 # again.
-$(BUILD)/dist16.stamp: dist16/lock scripts/dist16 scripts/lib/GRDOS/Games.pm
+$(BUILD)/dist16.stamp: dist16/lock dist16/config dist16/activate.bat scripts/dist16 scripts/lib/GRDOS/Games.pm
 	scripts/dist16 --reserved "$(RESERVED)" fetch $(DIST16)
 	touch $@
 

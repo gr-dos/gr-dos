@@ -156,6 +156,8 @@ Contents
 @DIST16@
   BIN\AUTOEXEC.BAT sets the prompt and PATH A:\
   GAMES\           games, each with its launchers: see Games, below
+  LANG\            programming languages, each with a script that puts it
+                   on the PATH: see Languages, below
   BUILDINFO        the commit and the tool versions it was built with
   SHA256SUMS       SHA-256 checksums of the other files in this archive
   LOGS\make.log    the build log
@@ -280,6 +282,7 @@ baud. HELP SPROCKET has more. It is on the star16 disks, and on no boot
 floppy.
 
 @DIST16_GAMES@
+@DIST16_LANGS@
 Checking the downloads
 ----------------------
 
@@ -308,8 +311,10 @@ projects are each under their project's license, as named in Contents
 above. A license that requires the program's source, the GNU GPL version
 2 or later or version 1 or later, is met as "Corresponding source" above
 says, and the program's own license text is kept as its project gives it.
-The games in GAMES are each under their own licenses and notices, which
-their packages keep beside them. The licenses follow: GR-DOS's,
-the MS-DOS 4.00 source's, each GitHub project's, with any further notice
-and the license of any library linked into it, each game's licenses and
-notices, and libc16's.
+The games in GAMES and the languages in LANG are each under their own
+licenses and notices, which their packages keep beside them; a
+language's source, under the GNU GPL, is in SOURCE as "Corresponding
+source" above says. The licenses follow: GR-DOS's, the MS-DOS 4.00
+source's, each GitHub project's, with any further notice and the license
+of any library linked into it, each game's licenses and notices, each
+language's, and libc16's.

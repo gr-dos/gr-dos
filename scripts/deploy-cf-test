@@ -31,6 +31,7 @@ absent if there is none (issue #56); that F<C:\CONFIG.SYS> is the
 generated one, ending C<INCLUDEFILE=D:\CONFIG.SYS> (issue #68); and that
 F<C:\GAMES> holds every file of the distribution's F<games.txt>,
 unchanged, and F<C:\AUTOEXEC.BAT> sets C<GRSAVE=D:\SAVES> (issue #133);
+and that F<C:\LANG> holds every file of F<lang.txt> (issue #140);
 
 =item 2.
 
@@ -51,8 +52,15 @@ C:\DOS and gives the version the lock pins; Zork I and III run from their
 launchers in C:\GAMES, and Zork II from a copy of the games root in
 F<D:\MOVED>, each showing its title, saving under GRSAVE in
 F<D:\SAVES\ZORK123> and returning to its games directory (this boot's
-writes are kept, C<--persist>); at the prompt D: set, a typed command
-runs; then the three saves are Quetzal files on D:, and D: is clean;
+writes are kept, C<--persist>); perl16 is not on the PATH until
+F<C:\LANG\PERL16.BAT> puts it there, once however often it runs, though
+F<C:\LANG\PERL16\PERL.EXE> runs by its full name; then C<PERL -v> runs,
+and a script in D: loads a module from F<LIB>; a PATH too long, 79 or
+100 characters (the second once broke COMMAND.COM), a full environment,
+and a missing F<PERL.EXE> are each refused with PATH unchanged, and an
+empty PATH becomes F<C:\LANG\PERL16> (issue #140); at the prompt D:
+set, a typed command runs; then the three saves are Quetzal files on D:,
+and D: is clean;
 
 =item 4.
 
@@ -259,6 +267,66 @@ sub check_games ($img, $r, $out) {
     'C:\AUTOEXEC.BAT sets GRSAVE=D:\SAVES');
 }
 
+# The language packages (issue #140): the distribution's lang.txt, as
+# [ [path, sha256] ], or none; and C:\LANG with each of its files,
+# unchanged.
+sub dist_langs ($dir) {
+  return () unless -f "$dir/lang.txt";
+  return map { my @f = split ' '; [ $f[-1], $f[0] ] } split /\n/, slurp("$dir/lang.txt");
+}
+
+sub check_langs ($img, $r, $out) {
+  my @langs = dist_langs($dist);
+  ok(scalar(grep { $_->[0] eq 'LANG/PERL16.BAT' } @langs) && scalar(grep { $_->[0] eq 'LANG/PERL16/PERL.EXE' } @langs),
+    'the distribution has perl16 (lang.txt)');
+  my $bad = 0;
+  for my $g (@langs) {
+    my $data = mread($img, $r->{sys_start}, $g->[0], $out);
+    $bad++ unless defined $data && Digest::SHA::sha256_hex($data) eq $g->[1];
+  }
+  ok(!$bad, 'C:\LANG has every file of lang.txt, unchanged (' . scalar(@langs) . ' files)');
+  ok((mread($img, $r->{sys_start}, 'AUTOEXEC.BAT', $out) // '') !~ /LANG/i, 'C:\AUTOEXEC.BAT does not put C:\LANG on the PATH');
+}
+
+# perl16, at each boot, by D:\AUTOEXEC.BAT under CTTY AUX: not on the
+# PATH until C:\LANG\PERL16.BAT puts it there, once; a script in D: that
+# loads a module from C:\LANG\PERL16\LIB; and each case PERL16.BAT
+# refuses, PATH unchanged: a PATH too long, 79 characters (it takes at
+# most 78) and 100 (where the line it expands is cut inside %PATH%,
+# which broke COMMAND.COM before patches/utilities/0002), an environment
+# too full for the new PATH (FILL, 70 bytes, as booted when PERL16.BAT
+# was written; it leaves no GRLANGP behind), and no PERL.EXE. PATH is
+# C:\DOS again after.
+sub path_of_length ($n) {
+  my($p, $i) = ('C:\DOS', 0);
+  $p .= ';D:\P' . $i++ while length $p < $n;
+  return substr($p, 0, $n) =~ s/;\z/X/r;
+}
+my %lang_input = ('LANGT.PL' => [ "require 'abbrev.pl';", '%x = ();', "&abbrev(*x, 'list', 'load');",
+  'print "abbrev: $x{\'li\'} $x{\'lo\'}\n";', 'print "inc: @INC\n";' ]);
+my($path79, $path100) = (path_of_length(79), path_of_length(100));
+my $perl16 = 'CALL C:\LANG\PERL16';
+my @lang_bat = ('CTTY AUX', 'ECHO LANG-T1', 'PERL -v', 'C:\LANG\PERL16\PERL.EXE -v',
+  'ECHO LANG-T2', $perl16, 'PATH', $perl16, 'PATH', 'PERL -v', 'D:', 'CD \\', 'PERL LANGT.PL', 'C:',
+  'ECHO LANG-T3', "SET PATH=$path79", $perl16, 'PATH', "SET PATH=$path100", $perl16, 'PATH',
+  'ECHO LANG-T4', 'SET PATH=C:\DOS', 'SET FILL=' . ('x' x 70), $perl16, 'PATH', 'SET', 'SET FILL=',
+  'ECHO LANG-T5', 'SET PATH=', $perl16, 'PATH', 'SET PATH=C:\DOS',
+  'ECHO LANG-T6', 'REN C:\LANG\PERL16\PERL.EXE PERL.EXX', $perl16, 'PATH', 'REN C:\LANG\PERL16\PERL.EXX PERL.EXE',
+  'ECHO LANG-END', 'CTTY CON');
+my $line = sub ($text) { "^\Q$text\E\$" };
+my $added = $line->('perl16 v0.01 is on the PATH: C:\LANG\PERL16');
+my $start = sub ($text) { "^\Q$text\E" };
+my $toolong = $start->('PERL16: PATH is too long to add C:\LANG\PERL16 to it (at most');
+my @lang_expect = ('^LANG-T1$', '^Bad command or file name$', '\bThis is perl, version 3\.0', '\bperl16 0\.01, for 16-bit DOS$', 'Patch level: 44$',
+  '^LANG-T2$', $added, $line->('PATH=C:\DOS;C:\LANG\PERL16'), $line->('C:\LANG\PERL16 is already on the PATH.'),
+  $line->('PATH=C:\DOS;C:\LANG\PERL16'), '\bThis is perl, version 3\.0', $line->('abbrev: list load'),
+  $line->('inc: C:\LANG\PERL16\LIB .'),
+  '^LANG-T3$', $toolong, $line->("PATH=$path79"), $toolong, $line->("PATH=$path100"),
+  '^LANG-T4$', $start->('PERL16: the environment has no room to add C:\LANG\PERL16 to'), $line->('PATH=C:\DOS'),
+  '^LANG-T5$', $added, $line->('PATH=C:\LANG\PERL16'),
+  '^LANG-T6$', $start->('PERL16: C:\LANG\PERL16 is not installed, or is incomplete: it needs'), $line->('PATH=C:\DOS'),
+  '^LANG-END$', 'count 0 ^GRLANGP', 'count 0 FOR cannot be nested', 'count 0 ^Label not found');
+
 # The games played at each boot, by D:\AUTOEXEC.BAT: each from its
 # launcher, in C:\GAMES or in a copy of the games root, D:\MOVED, with the
 # commands of D:\xx.IN, through COMMAND /C so that the game reads them
@@ -367,9 +435,10 @@ sub c_files ($img, $r) {
 sub dist_files ($dir) {
   my %root = map { $_ => 1 } 'IO.SYS', kernel_of($dir), 'COMMAND.COM';
   my @n = map { (split ' ')[-1] } split /\n/, slurp("$dir/manifest.txt");
-  # And C:\GAMES's tree, its directories' names ending in /.
+  # And C:\GAMES's and C:\LANG's trees, their directories' names ending
+  # in /.
   my %games;
-  for my $g (dist_games($dir)) {
+  for my $g (dist_games($dir), dist_langs($dir)) {
     my $path = $g->[0];
     $games{$path} = 1;
     $games{"$path/"} = 1 while $path =~ s{/[^/]+\z}{};
@@ -397,6 +466,7 @@ sub test_size ($size, $out) {
     && (() = $table =~ /^ebr \d+ 1 00 0[146] /mg) == $n, "partition table: C: active, $n logical drives");
   check_sources($img, $r, $out);
   check_games($img, $r, $out);
+  check_langs($img, $r, $out);
   my $version = dist_version($dist);
   check_label($img, $r, $version, 'provision');
   ok((mread($img, $r->{sys_start}, 'CONFIG.SYS', $out) // '') eq $config_sys,
@@ -428,10 +498,10 @@ sub test_size ($size, $out) {
   my @dist16 = dist16_programs();
   push @extras, 'CTTY AUX', (map { "$_->{name} $_->{args}" } @dist16), 'CTTY CON';
   spew("$out/AUTOEXEC.BAT", join "\r\n", '@ECHO OFF', 'ECHO GRDOS-USER-AUTOEXEC>AUX', 'VER>AUX', 'PATH>AUX', 'BREAK>AUX',
-    'TYPE C:\GRDOS.ID>AUX', 'VOL C:>AUX', 'DIR C:\>AUX', @bat, @extras, @game_bat, 'PROMPT GR$G', '');
+    'TYPE C:\GRDOS.ID>AUX', 'VOL C:>AUX', 'DIR C:\>AUX', @bat, @extras, @game_bat, @lang_bat, 'PROMPT GR$G', '');
   must('mcopy', '-i', at($img, $r->{logical}[0][1]), "$out/AUTOEXEC.BAT", '::');
-  for my $f (sort keys %game_input) {
-    spew("$out/$f", join '', map { "$_\r\n" } $game_input{$f}->@*);
+  for my $f (sort keys %game_input, keys %lang_input) {
+    spew("$out/$f", join '', map { "$_\r\n" } ($game_input{$f} // $lang_input{$f})->@*);
     must('mcopy', '-i', at($img, $r->{logical}[0][1]), "$out/$f", '::');
   }
   # The boot's expected output, written to $path. What DOS must find free on
@@ -450,11 +520,11 @@ sub test_size ($size, $out) {
       $letter++;
     }
     spew($path, join "\n", '^GRDOS-USER-AUTOEXEC$', '^GR-DOS Version 4\.00$', '^PATH=C:\\\\DOS$',
-      "^BREAK is $break\$", '^layout 1$', $vol, $vol, ' Directory of  C:\\\\$', '^COMMAND +COM ', @expect, '^FASTOPEN installed$', '^\\xC3\\xC4{3}DOS$', '^\\xC0\\xC4{3}GAMES$',
+      "^BREAK is $break\$", '^layout 1$', $vol, $vol, ' Directory of  C:\\\\$', '^COMMAND +COM ', @expect, '^FASTOPEN installed$', '^\\xC3\\xC4{3}DOS$', '^\\xC3\\xC4{3}GAMES$', '^\\xC0\\xC4{3}LANG$',
       '^  [0-9A-F]{6}      FASTOPEN     [0-9A-F]{6}     Program +$',
       '^  [0-9A-F]{6}      GRAPHICS     [0-9A-F]{6}     Program +$',
       (map { "(?i)\\b\Q$_->{stem}\E\\b.*\\b\Q$_->{version}\E\\b" } @dist16),
-      $game_expect{$games}->@*, '^GRDOS-TEST-END$', 'count 1 ^GRDOS-USER-AUTOEXEC$', '');
+      $game_expect{$games}->@*, @lang_expect, '^GRDOS-TEST-END$', 'count 1 ^GRDOS-USER-AUTOEXEC$', '');
   };
   $expect->("$out/expect-off", 'off', 'save');
   my @boot = ("$root/scripts/hd-boot-test", '--chs', $drive, '--timeout', 180, '--prompt', '^GR>$',
@@ -465,6 +535,8 @@ sub test_size ($size, $out) {
   ok(screen_quiet("$out/boot-provisioned"), 'with no D:\CONFIG.SYS, the include is silent');
   ok($rc == 0, 'Zork I, II and III start from their launchers in C:\GAMES and in a moved copy, D:\MOVED, save'
     . ' with GRSAVE, and return to the games directory');
+  ok($rc == 0, 'perl16: C:\\LANG\\PERL16.BAT puts it on the PATH once, PERL -v and a LIB module run; a PATH of 79 or 100'
+    . ' characters, a full environment and a missing PERL.EXE are refused, PATH unchanged');
   for my $n (1 .. 3) {
     my $save = mread($img, $r->{logical}[0][1], "SAVES/ZORK123/ZORK$n.SAV", $out) // '';
     ok(substr($save, 0, 4) eq 'FORM' && substr($save, 8, 4) eq 'IFZS', "D:\\SAVES\\ZORK123\\ZORK$n.SAV is a Quetzal save");
