@@ -1,0 +1,42 @@
+GR-DOS: a batch line that is too long where a variable is expanded no
+longer breaks COMMAND.COM (issue #140).
+
+ReadBat stops a line at 128 characters. When the cut falls in the
+value of a %NAME% it expands (StrCpy sets the carry), both of its
+callers popped the DS they had saved and then jumped to LineTooL, which
+pops DS again, since CopyParm, for %0 to %9, still has it on the stack.
+The stack was then a word short: SET PATH=%PATH%;C:\X with a PATH long
+enough gave "FOR cannot be nested", or worse, and every batch file then
+running stopped. Now the carry is tested before the POP, so LineTooL's
+POP is the only one, and the line is cut as one cut in its text is: the
+rest of it is skipped, and what fits runs. The same size: two
+instructions change places at each call.
+
+Applied to a copy of v4.0/src before it is converted to CRLF (Makefile,
+PATCHES). `make check` builds without it.
+
+--- a/CMD/COMMAND/TBATCH.ASM
++++ b/CMD/COMMAND/TBATCH.ASM
+@@ -475,8 +475,10 @@
+ 	dec	di
+ 	pop	ds
+ ELSE
+-	pop	ds
++; GR-DOS: LineTooL pops DS itself, as CopyParm pushed it; here it has
++; been popped already, so test the carry first (issue #140).
+ 	jc	LineTooL
++	pop	ds
+ ENDIF
+ 	jmp	SavBatByt
+ 
+@@ -533,8 +535,9 @@
+ GETENV6:
+ 	POP	DS				; restore pointer to resgroup
+ ELSE
+-	pop	ds
++; GR-DOS: as above, LineTooL pops DS (issue #140).
+ 	jc	LineTooL
++	pop	ds
+ ENDIF
+ 	JMP	RDBAT				; no, go back to batch file
+ 

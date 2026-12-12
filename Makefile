@@ -27,7 +27,8 @@ CF    := $(BUILD)/cf
 # (patches/kernel, issue #46) and the kernel's own file name, GRDOS.SYS
 # (issue #126), then GR-DOS's changes to the assembly
 # utilities and COMMAND.COM, such as MORE with a file name (patches/utilities,
-# issue #34) and DIR with a switch before the filespec (issue #91).
+# issue #34), DIR with a switch before the filespec (issue #91) and a
+# batch line cut inside a %VARIABLE% (issue #140).
 PATCHES := $(sort $(wildcard patches/branding/*.patch)) $(sort $(wildcard patches/kernel/*.patch)) \
 	$(sort $(wildcard patches/utilities/*.patch))
 
