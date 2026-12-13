@@ -28,7 +28,7 @@ more, with the relocation table at C<1Eh> and the word C<0001h> at C<1Ch>;
 the initial C<SS> is the paragraph of the stack segment, where C<wlink>
 writes 0 and adds the difference to C<SP>.  A program with no stack
 segment, which sets up its own (GW-BASIC), keeps the C<SS:SP> of 0:0 that
-both linkers write, with a warning;
+both linkers write when they warn that there is none;
 
 =item *
 
