@@ -26,7 +26,9 @@ more, with the relocation table at C<1Eh> and the word C<0001h> at C<1Ch>;
 =item *
 
 the initial C<SS> is the paragraph of the stack segment, where C<wlink>
-writes 0 and adds the difference to C<SP>;
+writes 0 and adds the difference to C<SP>.  A program with no stack
+segment, which sets up its own (GW-BASIC), keeps the C<SS:SP> of 0:0 that
+both linkers write, with a warning;
 
 =item *
 
@@ -149,8 +151,10 @@ sub relocation ($segs, $linear) {
 }
 
 sub plain ($exe, $segs, $stack_seg) {
-  my $stack = $stack_seg->[0] >> 4;
+  # With no stack segment, SS:SP stay as wlink wrote them, as LINK writes
+  # them: 0:0.
   my $linear = $exe->{ss} * 16 + $exe->{sp};
+  my $stack = $stack_seg ? $stack_seg->[0] >> 4 : $exe->{ss};
   my $relocs = [ map { relocation($segs, $_->[1] * 16 + $_->[0]) } $exe->{relocs}->@* ];
   my $hdr_bytes = 512 * int((0x1e + 4 * @$relocs + 511) / 512);
   my($image_end, $end) = (0, 0);
@@ -290,7 +294,7 @@ sub main (@args) {
   my($in, $out) = @args;
   my $exe = read_exe($in);
   my($segs, $stack_seg) = read_layout($layout);
-  die "$layout: no stack segment\n" unless $stack_seg;
+  die "$layout: no stack segment, which --exepack needs\n" if $pack && !$stack_seg;
   my $file = $pack ? exepack($exe, $stack_seg->[0] >> 4) : plain($exe, $segs, $stack_seg);
   open my $fh, '>:raw', $out or die "unable to write $out: $!";
   print $fh $file;
