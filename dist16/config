@@ -48,11 +48,11 @@ license MIT BSD-2-Clause BSD-3-Clause ISC Zlib 0BSD TCL
 
 # GitHub's license detector does not recognize the Tcl license (TCL), and
 # reports NOASSERTION for gr-dos/tcl16, whose LICENSE is it (issue #83).
-# Taken as TCL only while v0.01's LICENSE, at its commit, is these exact
-# bytes; a release with another LICENSE fails until this is updated after
-# reading it. Its LICENSE names Tiny Tcl's own notice, which TCL.EXE also
-# carries, so it is shipped with it.
-license-override gr-dos/tcl16 TCL LICENSE sha256=b9ee1e757486a359ba286d22c007f054f9a97cc140c05c0e968ff4c67b918689 notice=vendor/LICENSE.tinytcl
+# Taken as TCL only while LICENSE, at the commit of the release the lang
+# line below pins, is these exact bytes; a release with another LICENSE
+# fails until this is updated after reading it. Tiny Tcl's own notice,
+# which its LICENSE names, is in the package's LICENSE.TXT (lang-notice).
+license-override gr-dos/tcl16 TCL LICENSE sha256=b9ee1e757486a359ba286d22c007f054f9a97cc140c05c0e968ff4c67b918689
 
 # And those that also require the program's complete corresponding source
 # to be available (issue #56): GPL-2.0-or-later for gr-dos/patch16, GNU
@@ -108,3 +108,12 @@ lang-notice gr-dos/perl16 PERL16/COPYING the GNU General Public License, version
 lang-notice gr-dos/perl16 PERL16/PERL.TXT Perl 3.044's README, with its copyright and license
 lang-notice gr-dos/perl16 PERL16/LIBC16.TXT libc16's MIT license, for its parts in PERL.EXE
 lang-notice gr-dos/perl16 PERL16/LIBK16.TXT libkitchen16's MIT license, for its parts in PERL.EXE
+#
+# gr-dos/tcl16: Tcl 6.7 (Tiny Tcl 6.8.1), TCL.EXE alone: it reads no
+# library or start-up files, so it needs nothing beside it (tcl16#14).
+# It was in C:\DOS until v0.02 packaged it for C:\LANG. TCL16.LIC is its
+# LICENSE, the Tcl license (license-override, above); LICENSE.TXT has the
+# notices of everything linked into TCL.EXE, Tiny Tcl's among them.
+lang gr-dos/tcl16 tag=v0.03 asset=tcl16-0.03-dos.zip checksum=tcl16-0.03-dos.zip.sha256 dir=TCL16 exe=TCL.EXE license-file=TCL16/TCL16.LIC
+lang-notice gr-dos/tcl16 TCL16/TCL16.LIC Tcl16's license, the Tcl license
+lang-notice gr-dos/tcl16 TCL16/LICENSE.TXT the notices of everything in TCL.EXE: Tcl16's and Tiny Tcl 6.8.1's (the Tcl license), and libc16's and libkitchen16's (MIT)
