@@ -13,6 +13,18 @@ C:\LANG\PERL16\          its README and DOS notes, COPYING (the GPL,
                          version 1), PERL.TXT, LIBC16.TXT, LIBK16.TXT
 ```
 
+The second is Tcl 6.7 (Tiny Tcl 6.8.1), built for 16-bit DOS by
+[gr-dos/tcl16](https://github.com/gr-dos/tcl16), which was `C:\DOS\TCL.EXE`
+until GR-DOS took its `C:\LANG` package (tcl16 0.03). `TCL.EXE` reads no
+library or start-up files, so it is all the package needs:
+
+```text
+C:\LANG\TCL16.BAT        puts C:\LANG\TCL16 on this session's PATH
+C:\LANG\TCL16\TCL.EXE    Tcl 6.7 (tcl16 0.03); TCL /? gives its usage
+C:\LANG\TCL16\           its README, TCL16.LIC (the Tcl license) and
+                         LICENSE.TXT (every notice TCL.EXE needs)
+```
+
 A language is not on the `PATH` until you ask for it. `C:\LANG` is not
 on the `PATH` that `C:\AUTOEXEC.BAT` sets, and nothing activates a
 language at boot: a language's commands never shadow `C:\DOS`'s, and the
@@ -241,13 +253,25 @@ manifest for the CF install. From there:
 - `scripts/dist16 check-dist` checks both: exactly the lock's files and
   the scripts `fetch` wrote, the source, and the notices in full.
 
-To add TCL16 or a C compiler, add its `lang` and `lang-notice` lines (and
-a `license-override` if GitHub does not recognize its license), run
-`make dist16-resolve`, and review the lock; its script is generated like
-`PERL16.BAT`. A language's repository is never also a `*16` program in
-`C:\DOS`: discovery skips it (`skip ... a language package`), and an
-`include` or `exclude` of it is a config error. So tcl16, whose TCL.EXE
-is in `C:\DOS` today, would move to `C:\LANG` with its `lang` line alone.
+To add another, such as a C compiler, add its `lang` and `lang-notice`
+lines (and a `license-override` if GitHub does not recognize its
+license), run `make dist16-resolve`, and review the lock; its script is
+generated like `PERL16.BAT`. A language's repository is never also a
+`*16` program in `C:\DOS`: discovery skips it (`skip ... a language
+package`), and an `include` or `exclude` of it is a config error. That
+is how tcl16 moved from `C:\DOS` to `C:\LANG`: its `lang` line, with no
+`needs=`, and its existing `license-override` for the Tcl license:
+
+```text
+lang gr-dos/tcl16 tag=v0.03 asset=tcl16-0.03-dos.zip checksum=tcl16-0.03-dos.zip.sha256 dir=TCL16 exe=TCL.EXE license-file=TCL16/TCL16.LIC
+lang-notice gr-dos/tcl16 TCL16/TCL16.LIC Tcl16's license, the Tcl license
+lang-notice gr-dos/tcl16 TCL16/LICENSE.TXT the notices of everything in TCL.EXE: ...
+```
+
+A CF install's update replaces C: whole, so an update to this release
+takes `C:\DOS\TCL.EXE` away as it installs `C:\LANG\TCL16`. A script that
+ran `TCL` from the default `PATH` now runs `CALL C:\LANG\TCL16` first, or
+`C:\LANG\TCL16\TCL.EXE` by its full name.
 
 ## Tests
 
@@ -268,4 +292,7 @@ is in `C:\DOS` today, would move to `C:\LANG` with its `lang` line alone.
   `abbrev.pl` from `LIB`; a `PATH` of 79 or 100 characters, a full
   environment and a missing `PERL.EXE` are refused with `PATH` unchanged,
   with no `FOR cannot be nested`; and an empty `PATH` becomes
-  `C:\LANG\PERL16`.
+  `C:\LANG\PERL16`. `C:\DOS` has no `TCL.EXE`: `TCL /?` fails before
+  activation; `C:\LANG\TCL16\TCL.EXE` runs `/?` and `-e "puts [pwd]"` by
+  its full name from D:; `C:\LANG\TCL16` activates it once, twice leaving
+  one entry; and `TCL` then runs a script in D:.

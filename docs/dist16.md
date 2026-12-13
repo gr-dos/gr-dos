@@ -22,11 +22,13 @@ release.
 ## What is shipped
 
 The current lock includes CAT, CRCSUM, DF, DIFF, EDIT, GZIP, LESS, LS,
-MD5SUM, PATCH, RETROFCH, TAR, TCL, TERM16, TRUNCATE, UNAME, WHICH and Z16 from `gr-dos`, TICO from
+MD5SUM, PATCH, RETROFCH, TAR, TERM16, TRUNCATE, UNAME, WHICH and Z16 from `gr-dos`, TICO from
 `tico-edit`, and SPROCKET from `plicease` (issue #37), with its license
 notice, SPROCKET.LIC ([License assets](#license-assets)).
-TCL's license is taken from a [license override](#license-overrides),
-since GitHub does not recognize it.
+Tcl16 is a language package, in `LANG\TCL16` ([lang.md](lang.md)),
+not a program in `C:\DOS`; its license is taken from a
+[license override](#license-overrides), since GitHub does not recognize
+it.
 `gr-dos/retrofetch16`'s program is `retrofch.exe`, not the repository's
 stem, since `retrofetch.exe` is not an 8.3 name, so its `include` in
 `dist16/config` names it with `asset=`. It leaves these out:
@@ -295,7 +297,7 @@ name the license of one repository itself (issue #83):
 
 ```text
 license MIT BSD-2-Clause BSD-3-Clause ISC Zlib 0BSD TCL
-license-override gr-dos/tcl16 TCL LICENSE sha256=b9ee1e75... notice=vendor/LICENSE.tinytcl
+license-override gr-dos/tcl16 TCL LICENSE sha256=b9ee1e75...
 ```
 
 It is an exception to GitHub's detection, not to the license check, and
@@ -317,14 +319,18 @@ it is narrow:
   recognize the override's own license, the program fails until the
   override is removed, so a lock never holds that license for the
   repository without its `override` line.
-- **Notices.** Each `notice=` is a further file at the same commit that
-  the license names, such as Tiny Tcl's own license for Tcl16. It is
-  pinned in the lock and shipped after the license, in the ZIP's README.
-- **Visible.** The lock's `override` line records what GitHub reported
-  and what the override verified, and the report says so:
+- **Notices.** For a program, each `notice=` is a further file at the
+  same commit that the license names, such as a bundled library's own
+  license. It is pinned in the lock and shipped after the license, in the
+  ZIP's README. (Tcl16 had Tiny Tcl's as one while it was a program; as
+  a language package, its notices are `lang-notice` files in the package
+  instead, [lang.md](lang.md).)
+- **Visible.** The lock records what GitHub reported and what the
+  override verified (a program's `override` line, or a `lang` line's
+  license), and the report says so:
 
 ```text
-included     gr-dos/tcl16 v0.01 tcl.exe as TCL.EXE, TCL by license-override (GitHub finds NOASSERTION; LICENSE SHA-256 verified, notice vendor/LICENSE.tinytcl)
+lang         gr-dos/tcl16 v0.03 tcl16-0.03-dos.zip, TCL by license-override (GitHub finds NOASSERTION; LICENSE SHA-256 verified), 4 files under LANG\TCL16, TCL.EXE, activated by LANG\TCL16.BAT, notice TCL16/TCL16.LIC, notice TCL16/LICENSE.TXT
 ```
 
 ## Source licenses
@@ -707,6 +713,5 @@ downloads and raw files. It needs no network. It covers:
 
 The CF boot test (`make test-deploy-cf`) runs every locked program from
 `C:\DOS`. Each prints its version with `--version`, the gr-dos
-convention, except those that have none: TCL prints its version with
-`/?`, SPROCKET in its usage, with no subcommand, and GZIP, GNU's gzip
+convention, except those that have none: SPROCKET in its usage, with no subcommand, and GZIP, GNU's gzip
 1.2.4, gives that version, not gzip16's, with `-V`.

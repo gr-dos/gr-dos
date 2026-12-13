@@ -26,7 +26,8 @@ and pinned in `dist16/lock` ([`docs/dist16.md`](docs/dist16.md)), and games in
 played with z16, saving to `D:\SAVES` ([`docs/games.md`](docs/games.md)), and
 programming languages in `LANG`, `C:\LANG` on a CF install, each put on
 the `PATH` only when its script is run: Perl 3.044 from perl16, with
-`C:\LANG\PERL16` ([`docs/lang.md`](docs/lang.md)). Apart from the GR-DOS branding of the
+`C:\LANG\PERL16`, and Tcl 6.7 from tcl16, with `C:\LANG\TCL16`
+([`docs/lang.md`](docs/lang.md)). Apart from the GR-DOS branding of the
 banner, `VER` and FDISK's menu (`patches/branding`), and the kernel's GR-DOS
 identification call (`patches/kernel`, [`docs/grver.md`](docs/grver.md)), the kernel's
 file name, GRDOS.SYS, in the boot sector, SYS, FORMAT and BACKUP (`patches/kernel`), and GR-DOS's fixes to
@@ -217,7 +218,7 @@ gr-dos-VERSION/
 │   ├── GRVER.EXE     the GR-DOS release version, from the kernel
 │   ├── MOVE.EXE      moves files and renames directories, as MS-DOS 6.22's
 │   ├── CAT.EXE, CRCSUM.EXE, DF.EXE, DIFF.EXE, EDIT.EXE, GZIP.EXE, LESS.EXE, LS.EXE, MD5SUM.EXE, PATCH.EXE,
-│   │   RETROFCH.EXE, TAR.EXE, TCL.EXE, TERM16.EXE, TRUNCATE.EXE, UNAME.COM, WHICH.COM (the *16 programs dist16/lock pins)
+│   │   RETROFCH.EXE, TAR.EXE, TERM16.EXE, TRUNCATE.EXE, UNAME.COM, WHICH.COM (the *16 programs dist16/lock pins)
 │   ├── SPROCKET.EXE, SPROCKET.LIC   serial file transfer and disk imaging, and its license
 │   ├── SOURCES.TXT   only with a *16 program under the GPL or another
 │   │                 source license: where its source is, and its license
@@ -228,7 +229,9 @@ gr-dos-VERSION/
 │   └── ZORK123/      the Zork story files, with their licenses and provenance
 ├── LANG/             the languages dist16/lock pins (docs/lang.md):
 │   ├── PERL16.BAT    puts LANG\PERL16 on the PATH, when run
-│   └── PERL16/       PERL.EXE, its LIB, and their licenses
+│   ├── PERL16/       PERL.EXE, its LIB, and their licenses
+│   ├── TCL16.BAT     puts LANG\TCL16 on the PATH, when run
+│   └── TCL16/        TCL.EXE and its licenses
 ├── BUILDINFO         the commit and tool versions
 ├── SHA256SUMS        checksums of the files in the ZIP
 └── LOGS/
@@ -310,8 +313,8 @@ GR-DOS's own scripts, patches and documentation are MIT, see
 license, [`v4.0/LICENSE`](v4.0/LICENSE). TICO.EXE is
 [tico16](https://github.com/tico-edit/tico16)'s, and each other `*16` program is its
 repository's, under that repository's license (`dist16/lock`). Most are
-MIT. TCL.EXE ([tcl16](https://github.com/gr-dos/tcl16)) is under the Tcl
-license, with Tiny Tcl's notice; GitHub does not recognize that license,
+MIT. Tcl16's TCL.EXE ([tcl16](https://github.com/gr-dos/tcl16)), in
+`LANG\TCL16`, is under the Tcl license, with Tiny Tcl's notice; GitHub does not recognize that license,
 so `dist16/config` names it, pinned to the license file's SHA-256
 ([`docs/dist16.md`](docs/dist16.md#license-overrides), issue #83).
 SPROCKET.EXE is [plicease/sprocket](https://github.com/plicease/sprocket)'s,
