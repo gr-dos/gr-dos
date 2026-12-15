@@ -313,9 +313,11 @@ ran `TCL` from the default `PATH` now runs `CALL C:\LANG\TCL16` first, or
   its full name from D:; `C:\LANG\TCL16` activates it once, twice leaving
   one entry; and `TCL` then runs a script in D:.
   `GWBASIC LANGT` fails before activation; `C:\LANG\GWBASIC\GWBASIC`
-  runs `D:\LANGT.BAS` by its full name, and `GWBASIC LANGT.BAS` after
+  runs `D:\LANGT.BAS` by its full name, and `GWBASIC LANGP.BAS` after
   `C:\LANG\GWBASIC`. GW-BASIC writes to the screen, not to standard
-  output, so it runs under `CTTY CON`, and the program writes the
-  `LANGT.OUT` that the test reads.
+  output, so it runs under `CTTY CON`, and each program writes a file
+  of its own with a result of its own (`LANGT.OUT`, fact 7;
+  `LANGP.OUT`, fact 6), which the test reads; neither file may be
+  there before its run, so neither run passes on an earlier one's file.
 - `make test-mkhelp` (`tests/mkhelp/run`, offline): each language's
   program must have a HELP topic ([help.md](help.md)).
