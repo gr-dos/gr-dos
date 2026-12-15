@@ -19,7 +19,10 @@ C:\DOS manifest and a floppy list of its own, to check what C<--lang>
 adds (issue #140, docs/help.md): a topic's C<Files:> may name a language
 package's program, which it says is in C<C:\LANG\DIR>; every language's
 program must be in some topic; and C<--lang> must name each as
-DIR/PROGRAM, once, and not as a file of C:\DOS or a floppy. The rest of
+DIR/PROGRAM, once, and not as a file of C:\DOS or a floppy, nor as the
+same command as another language's program or a C:\DOS, floppy or *16
+command file with another extension; and C<--lang-file>, which reads
+them from a file and fails if it is not there. The rest of
 mkhelp's checks run on the real topics whenever F<GRDOS.HLP> is built.
 
 =cut
@@ -35,21 +38,33 @@ sub spew ($path, $data) {
 }
 
 # mkhelp on these topics (name => [ header lines, text ]) and --lang
-# value; its status, its messages and GRDOS.HLP, LF line ends.
+# value; its status, its messages and GRDOS.HLP, LF line ends. Options
+# first, as a hash: cf, more of C:\DOS's files; dist16, --dist16's
+# value; lang_file, the languages as --lang-file's file, or its path if
+# a reference.
 my $n = 0;
 sub mkhelp ($topics, @lang) {
+  my %o = ref $lang[0] eq 'HASH' ? shift(@lang)->%* : ();
   my $dir = "$out/case" . $n++;
   remove_tree($dir);
   make_path("$dir/topics");
-  spew("$dir/cf.txt", "FIND.EXE\n");
+  spew("$dir/cf.txt", join '', map { "$_\n" } 'FIND.EXE', ($o{cf} // [])->@*);
   spew("$dir/360.txt", "FIND.EXE\n");
   my %t = (FIND => [ "Group: command\nFiles: FIND.EXE", "Finds.\n" ], %$topics);
   for my $name (keys %t) {
     my ($head, $text) = $t{$name}->@*;
     spew("$dir/topics/$name.txt", "Topic: $name\nSummary: $name.\nOrigin: GR-DOS\n$head\n\n$text");
   }
-  my @cmd = ($^X, $mkhelp, '--cf', "$dir/cf.txt", '--floppy', "360=$dir/360.txt", '--dist16', '',
-    (@lang ? ('--lang', "@lang") : ()), "$dir/topics", "$dir/GRDOS.HLP");
+  my @lang_opt = @lang ? ('--lang', "@lang") : ();
+  if(ref $o{lang_file}) {
+    @lang_opt = ('--lang-file', $o{lang_file}->$*);
+  }
+  elsif(defined $o{lang_file}) {
+    spew("$dir/langs.txt", $o{lang_file});
+    @lang_opt = ('--lang-file', "$dir/langs.txt");
+  }
+  my @cmd = ($^X, $mkhelp, '--cf', "$dir/cf.txt", '--floppy', "360=$dir/360.txt", '--dist16', $o{dist16} // '',
+    @lang_opt, "$dir/topics", "$dir/GRDOS.HLP");
   open my $fh, '-|', join(' ', map { "'$_'" } @cmd) . ' 2>&1' or die "mkhelp: $!";
   my $msg = do { local $/; <$fh> } // '';
   close $fh;
@@ -87,6 +102,39 @@ for my $bad ('GWBASIC.EXE', 'GWBASIC/README.TXT', 'gwbasic/gwbasic.exe', 'TOOLON
   isnt($rc, 0, "--lang $bad: fails");
   like($msg, qr/--lang: \Q$bad\E is not DIR\/PROGRAM/, 'says so');
 }
+
+# DOS runs FIND as FIND.COM, FIND.EXE or FIND.BAT: a language's program
+# may not be another file's command.
+($rc, $msg) = mkhelp({ %basic }, 'GWBASIC/GWBASIC.EXE', 'FINDER/FIND.COM');
+isnt($rc, 0, 'a language\'s FIND.COM, with C:\DOS\FIND.EXE: fails');
+like($msg, qr/FIND\.COM is a language's program, and FIND\.EXE of C:\\DOS, a floppy or the \*16 programs is also the command FIND/,
+  'says so');
+
+($rc, $msg) = mkhelp({ %basic, GO => [ "Group: command\nFiles: GO.BAT", "Goes.\n" ] }, { cf => [ 'GO.BAT' ] },
+  'GWBASIC/GWBASIC.EXE', 'GO/GO.EXE');
+isnt($rc, 0, 'a language\'s GO.EXE, with C:\DOS\GO.BAT: fails');
+like($msg, qr/GO\.EXE is a language's program, and GO\.BAT .* is also the command GO/, 'says so');
+
+($rc, $msg) = mkhelp({ %basic }, { dist16 => 'LESS.EXE' }, 'GWBASIC/GWBASIC.EXE', 'PAGER/LESS.COM');
+isnt($rc, 0, 'a language\'s LESS.COM, with the *16 program LESS.EXE: fails');
+like($msg, qr/LESS\.COM is a language's program, and LESS\.EXE .* is also the command LESS/, 'says so');
+
+($rc, $msg) = mkhelp({ %basic }, 'GWBASIC/GWBASIC.EXE', 'BASIC/GWBASIC.COM');
+isnt($rc, 0, 'GWBASIC.EXE and GWBASIC.COM in two languages\' directories: fails');
+like($msg, qr/GWBASIC\.COM in C:\\LANG\\BASIC and GWBASIC\.EXE in C:\\LANG\\GWBASIC are both the command GWBASIC/, 'says so');
+
+# --lang-file: the languages from a file, as the build gives them; a
+# file that is not there is an error, not no languages.
+($rc, $msg, $hlp) = mkhelp({ %basic, %guide }, { lang_file => "GWBASIC/GWBASIC.EXE\nPERL16/PERL.EXE\n" });
+is($rc, 0, '--lang-file: made') or diag($msg);
+like($hlp, qr/^Command, from GR-DOS\. GWBASIC\.EXE: in C:\\LANG\\GWBASIC\.$/m, 'with its languages');
+
+($rc, $msg) = mkhelp({ %guide }, { lang_file => "GWBASIC/GWBASIC.EXE\nPERL16/PERL.EXE\n" });
+isnt($rc, 0, '--lang-file, a language in no topic: fails') or diag($msg);
+
+($rc, $msg) = mkhelp({}, { lang_file => \"$out/no-such-langs.txt" });
+isnt($rc, 0, '--lang-file, no such file: fails');
+like($msg, qr/unable to read .*no-such-langs\.txt/, 'says so');
 
 ($rc, $msg) = mkhelp({});
 is($rc, 0, 'no --lang: as before') or diag($msg);

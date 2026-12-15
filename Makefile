@@ -1130,17 +1130,23 @@ $(HELP_EXE): $(BUILD)/help/HELP.OBJ $(TOOLS) $(BUILD)/libc16.stamp scripts/check
 # C:\DOS, and not the files, which GRDOS.HLP is one of) and of each
 # floppy's (image/files-*k.txt), and the *16 programs, which have their own
 # --help; and the language packages' programs, in C:\LANG, each of which
-# must have a topic (scripts/dist16 langs-programs).
+# must have a topic (scripts/dist16 langs-programs, into langs.txt: a
+# target of its own, so that if the command fails, so does the build).
 HELP_TOPICS := $(sort $(wildcard help/topics/*.txt))
 
 $(BUILD)/help/files.txt: Makefile dist16/lock
 	mkdir -p $(@D)
 	printf '%s\n' $(notdir $(ALL_FILES)) > $@
 
-$(HELP_HLP): $(HELP_TOPICS) $(BUILD)/help/files.txt $(foreach f,$(FORMATS),image/files-$(f)k.txt) scripts/mkhelp \
-	dist16/lock
+$(BUILD)/help/langs.txt: dist16/lock dist16/config scripts/dist16 scripts/lib/GRDOS/Games.pm
+	mkdir -p $(@D)
+	scripts/dist16 langs-programs > $@.tmp
+	mv $@.tmp $@
+
+$(HELP_HLP): $(HELP_TOPICS) $(BUILD)/help/files.txt $(BUILD)/help/langs.txt \
+	$(foreach f,$(FORMATS),image/files-$(f)k.txt) scripts/mkhelp dist16/lock
 	scripts/mkhelp --cf $(BUILD)/help/files.txt $(foreach f,$(FORMATS),--floppy $(f)=image/files-$(f)k.txt) \
-	  --dist16 '$(notdir $(DIST16_EXTRA))' --lang "$$(scripts/dist16 langs-programs)" help/topics $@
+	  --dist16 '$(notdir $(DIST16_EXTRA))' --lang-file $(BUILD)/help/langs.txt help/topics $@
 
 # EXE2BIN; the image is padded to the size Microsoft LINK gives it.
 size = $$(scripts/mslink-layout --size $(filter %.OBJ,$^))

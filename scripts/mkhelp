@@ -7,7 +7,7 @@ use warnings;
 
 =head1 SYNOPSIS
 
- scripts/mkhelp --cf MANIFEST --floppy 360=LIST ... --dist16 'NAME ...' [--lang 'DIR/EXE ...'] TOPICS OUT
+ scripts/mkhelp --cf MANIFEST --floppy 360=LIST ... --dist16 'NAME ...' [--lang 'DIR/EXE ...' | --lang-file FILE] TOPICS OUT
 
 =head1 DESCRIPTION
 
@@ -48,11 +48,17 @@ is an alias of that topic, unless it is a topic of its own.
 
 C<--lang> names the language packages' programs (F<docs/lang.md>), each
 as its directory in F<C:\LANG> and its file, F<GWBASIC/GWBASIC.EXE>
-(C<scripts/dist16 langs-programs>). A topic's C<Files:> may name one by
+(C<scripts/dist16 langs-programs>); C<--lang-file> reads them from a
+file, one a line, which the build writes from that command, so a
+failing command fails the build. A topic's C<Files:> may name one by
 its file name, and is then told it is in F<C:\LANG\DIR>. Each must be
 in some topic's C<Files:>, so a language added without help fails, as a
 program in F<C:\DOS> does. A language program's name may not also be a
-file of F<C:\DOS> or a floppy, since C<Files:> names files alone.
+file of F<C:\DOS> or a floppy, since C<Files:> names files alone. Nor
+may it be, less its extension, the command of another language's
+program, or of a F<.COM>, F<.EXE> or F<.BAT> file of F<C:\DOS>, a
+floppy or the C<*16> programs: DOS runs C<FOO> as F<FOO.COM>,
+F<FOO.EXE> or F<FOO.BAT>, so one would hide the other.
 
 The file is CRLF text: each topic starts with a line C<@@NAME ALIAS...>,
 then C<NAME - Summary>, its origin and where its files are, a blank line
@@ -106,10 +112,11 @@ sub main (@args) {
     elsif($o eq '--floppy') { my($k, $f) = split /=/, shift(@args), 2; $floppy{$k} = $f }
     elsif($o eq '--dist16') { @dist16 = split ' ', shift @args }
     elsif($o eq '--lang') { @lang = split ' ', shift @args }
+    elsif($o eq '--lang-file') { @lang = split ' ', slurp(shift @args) }
     else { die "unknown option $o\n" }
   }
   my($dir, $out) = @args;
-  die "usage: $0 --cf MANIFEST --floppy SIZE=LIST ... --dist16 NAMES [--lang DIR/EXE...] TOPICS OUT\n"
+  die "usage: $0 --cf MANIFEST --floppy SIZE=LIST ... --dist16 NAMES [--lang DIR/EXE... | --lang-file FILE] TOPICS OUT\n"
     unless defined $out && defined $cf && %floppy;
 
   # Where each file is.
@@ -121,14 +128,33 @@ sub main (@args) {
     }
   }
   my %dist16 = map { $_ => 1 } @dist16;
+  # DOS runs FOO as FOO.COM, FOO.EXE or FOO.BAT, whichever it finds
+  # first, so a language's program must not share its name less the
+  # extension with a command of C:\DOS, a floppy or the *16 programs, or
+  # with another language's program: the command name => its file.
+  my %command;
+  for my $f (sort(keys %cf, keys %on, @dist16)) {
+    $command{$1} //= $f if $f =~ /^(.+)\.(?:COM|EXE|BAT)$/;
+  }
   # Each language's program: its file name => its directory in C:\LANG.
-  my %lang;
+  my(%lang, %lang_command);
   for my $l (@lang) {
-    my($d, $f) = $l =~ m{^([A-Z0-9_\-]{1,8})/([A-Z0-9_\-]{1,8}\.(?:EXE|COM))$}
+    my($d, $f, $c) = $l =~ m{^([A-Z0-9_\-]{1,8})/(([A-Z0-9_\-]{1,8})\.(?:EXE|COM))$}
       or die "--lang: $l is not DIR/PROGRAM, a language's directory and program\n";
-    fail("--lang: $f is in C:\\LANG\\$lang{$f} and C:\\LANG\\$d") if $lang{$f};
-    fail("--lang: $f is a language's program and a file of C:\\DOS or a floppy") if $cf{$f} || $on{$f};
+    if($lang{$f}) {
+      fail("--lang: $f is in C:\\LANG\\$lang{$f} and C:\\LANG\\$d");
+    }
+    elsif(my $o = $lang_command{$c}) {
+      fail("--lang: $f in C:\\LANG\\$d and $o->[1] in C:\\LANG\\$o->[0] are both the command $c");
+    }
+    if($cf{$f} || $on{$f}) {
+      fail("--lang: $f is a language's program and a file of C:\\DOS or a floppy");
+    }
+    elsif($command{$c}) {
+      fail("--lang: $f is a language's program, and $command{$c} of C:\\DOS, a floppy or the *16 programs is also the command $c");
+    }
     $lang{$f} = $d;
+    $lang_command{$c} //= [ $d, $f ];
   }
 
   # The topics.
