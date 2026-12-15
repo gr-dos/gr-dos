@@ -1,0 +1,94 @@
+#!/usr/bin/env perl
+
+use 5.042;
+use warnings;
+use File::Path qw( make_path remove_tree );
+use FindBin;
+use Test::More;
+
+# ABSTRACT: Test scripts/mkhelp's language programs offline (make test-mkhelp)
+
+=head1 SYNOPSIS
+
+ tests/mkhelp/run OUTDIR
+
+=head1 DESCRIPTION
+
+Runs F<scripts/mkhelp> on small topic directories in OUTDIR, with a
+C:\DOS manifest and a floppy list of its own, to check what C<--lang>
+adds (issue #140, docs/help.md): a topic's C<Files:> may name a language
+package's program, which it says is in C<C:\LANG\DIR>; every language's
+program must be in some topic; and C<--lang> must name each as
+DIR/PROGRAM, once, and not as a file of C:\DOS or a floppy. The rest of
+mkhelp's checks run on the real topics whenever F<GRDOS.HLP> is built.
+
+=cut
+
+die "usage: $0 OUTDIR\n" unless @ARGV == 1;
+my $out = $ARGV[0];
+my $mkhelp = "$FindBin::Bin/../../scripts/mkhelp";
+
+sub spew ($path, $data) {
+  open my $fh, '>', $path or die "$path: $!";
+  print $fh $data;
+  close $fh or die "$path: $!";
+}
+
+# mkhelp on these topics (name => [ header lines, text ]) and --lang
+# value; its status, its messages and GRDOS.HLP, LF line ends.
+my $n = 0;
+sub mkhelp ($topics, @lang) {
+  my $dir = "$out/case" . $n++;
+  remove_tree($dir);
+  make_path("$dir/topics");
+  spew("$dir/cf.txt", "FIND.EXE\n");
+  spew("$dir/360.txt", "FIND.EXE\n");
+  my %t = (FIND => [ "Group: command\nFiles: FIND.EXE", "Finds.\n" ], %$topics);
+  for my $name (keys %t) {
+    my ($head, $text) = $t{$name}->@*;
+    spew("$dir/topics/$name.txt", "Topic: $name\nSummary: $name.\nOrigin: GR-DOS\n$head\n\n$text");
+  }
+  my @cmd = ($^X, $mkhelp, '--cf', "$dir/cf.txt", '--floppy', "360=$dir/360.txt", '--dist16', '',
+    (@lang ? ('--lang', "@lang") : ()), "$dir/topics", "$dir/GRDOS.HLP");
+  open my $fh, '-|', join(' ', map { "'$_'" } @cmd) . ' 2>&1' or die "mkhelp: $!";
+  my $msg = do { local $/; <$fh> } // '';
+  close $fh;
+  my $rc = $? >> 8;
+  my $hlp = -f "$dir/GRDOS.HLP" ? do { open my $fh, '<', "$dir/GRDOS.HLP" or die; local $/; <$fh> =~ s/\r//gr } : '';
+  return ($rc, $msg, $hlp);
+}
+
+my %basic = (GWBASIC => [ "Group: command\nFiles: GWBASIC.EXE", "Runs BASIC.\n" ]);
+my %guide = (LANG => [ "Group: guide\nFiles: PERL.EXE", "Languages.\n" ]);
+
+my ($rc, $msg, $hlp) = mkhelp({ %basic, %guide }, 'GWBASIC/GWBASIC.EXE', 'PERL16/PERL.EXE');
+is($rc, 0, 'a topic for each language\'s program: made') or diag($msg);
+like($hlp, qr/^Command, from GR-DOS\. GWBASIC\.EXE: in C:\\LANG\\GWBASIC\.$/m, 'its topic says where it is');
+like($hlp, qr/^Guide, from GR-DOS\. PERL\.EXE: in C:\\LANG\\PERL16\.$/m, 'a guide may name one too');
+
+($rc, $msg) = mkhelp({ %guide }, 'GWBASIC/GWBASIC.EXE', 'PERL16/PERL.EXE');
+isnt($rc, 0, 'a language\'s program in no topic: fails');
+like($msg, qr/GWBASIC\.EXE, the program of C:\\LANG\\GWBASIC, is in no topic's Files:/, 'says so');
+
+($rc, $msg) = mkhelp({ %basic, %guide }, 'PERL16/PERL.EXE');
+isnt($rc, 0, 'a topic naming a language not distributed: fails');
+like($msg, qr/GWBASIC\.txt: GWBASIC\.EXE is not distributed/, 'says so');
+
+($rc, $msg) = mkhelp({ %basic }, 'GWBASIC/GWBASIC.EXE', 'BASIC/GWBASIC.EXE');
+isnt($rc, 0, 'a program in two languages\' directories: fails');
+like($msg, qr/GWBASIC\.EXE is in C:\\LANG\\GWBASIC and C:\\LANG\\BASIC/, 'says so');
+
+($rc, $msg) = mkhelp({ %basic }, 'GWBASIC/GWBASIC.EXE', 'FINDER/FIND.EXE');
+isnt($rc, 0, 'a language\'s program named as a file of C:\DOS: fails');
+like($msg, qr/FIND\.EXE is a language's program and a file of C:\\DOS or a floppy/, 'says so');
+
+for my $bad ('GWBASIC.EXE', 'GWBASIC/README.TXT', 'gwbasic/gwbasic.exe', 'TOOLONGDIR/X.EXE', 'A/B/C.EXE') {
+  ($rc, $msg) = mkhelp({ %basic }, $bad);
+  isnt($rc, 0, "--lang $bad: fails");
+  like($msg, qr/--lang: \Q$bad\E is not DIR\/PROGRAM/, 'says so');
+}
+
+($rc, $msg) = mkhelp({});
+is($rc, 0, 'no --lang: as before') or diag($msg);
+
+done_testing();

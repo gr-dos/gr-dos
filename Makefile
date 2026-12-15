@@ -353,7 +353,7 @@ TEST_FORMATS := $(addprefix test-,$(FORMATS))
 TEST_SYS     := $(addprefix test-sys-,$(FORMATS))
 TEST_FLOPPY  := $(addprefix test-floppy-,$(FORMATS))
 
-test: test-help test-dist16 test-mem-human $(TEST_FORMATS) test-utils test-extras $(TEST_FLOPPY) test-star16 $(TEST_SYS) \
+test: test-help test-dist16 test-mkhelp test-mem-human $(TEST_FORMATS) test-utils test-extras $(TEST_FLOPPY) test-star16 $(TEST_SYS) \
 	test-sys-upgrade test-fc test-country \
 	test-keyb test-help-less test-more test-codepage test-printer test-grver test-fdisk test-install test-deploy-cf test-config-include \
 	test-mem-classify test-join-subst test-backup-restore test-filesys test-replace test-move
@@ -366,6 +366,11 @@ test-mem-human: $(BUILD)/tree.stamp tests/mem-human/run
 # scripts/dist16 against a fake GitHub (tests/dist16): offline, no QEMU.
 test-dist16: scripts/dist16 scripts/lib/GRDOS/Games.pm tests/dist16/run
 	tests/dist16/run $(TESTS)/dist16
+
+# scripts/mkhelp's checks of the language packages' programs (--lang,
+# tests/mkhelp): offline, no QEMU; GRDOS.HLP's build checks the rest.
+test-mkhelp: scripts/mkhelp tests/mkhelp/run
+	tests/mkhelp/run $(TESTS)/mkhelp
 
 $(TEST_FORMATS): test-%: $(TESTS)/smoke-%k.img
 	scripts/smoke-test --expect tests/smoke/expect-$*k $< tests/smoke/expect $(TESTS)/smoke-$*k
@@ -857,7 +862,9 @@ Tests (make test runs them all; most boot GR-DOS in QEMU)
   make test-move           MOVE on a CF install and two floppy images,
                            against MS-DOS 6.22's output
   make test-dist16         scripts/dist16 against a fake GitHub (offline)
-  make test-mem-human      MEM /HUMAN's size format, on the host (offline)
+  make test-mkhelp         scripts/mkhelp's checks of the languages' help
+                           (offline)
+  make test-mem-human     MEM /HUMAN's size format, on the host (offline)
   make test-mem-classify   MEM /CLASSIFY and /PAGE on a CF install's image,
                            against DOS's memory control blocks
   make test-help           check this list against the Makefile's targets
@@ -914,7 +921,7 @@ test-help: scripts/check-help
 
 .PHONY: all check check-tree test $(TEST_FORMATS) test-utils test-extras $(TEST_FLOPPY) $(TEST_SYS) test-sys-upgrade test-fc fc-expect test-fdisk \
 	$(TEST_FDISK) test-install $(TEST_INSTALL) test-deploy-cf $(TEST_DEPLOY_CF) fdisk-expect dist clean \
-	test-dist16 test-mem-human dist16-resolve dist16-check run-dosbox run-dosbox-cf $(RUN_DOSBOX_FLOPPY) help test-help test-country $(TEST_COUNTRY) test-keyb test-help-less test-more \
+	test-dist16 test-mkhelp test-mem-human dist16-resolve dist16-check run-dosbox run-dosbox-cf $(RUN_DOSBOX_FLOPPY) help test-help test-country $(TEST_COUNTRY) test-keyb test-help-less test-more \
 	test-grver test-grver-grdos test-grver-msdos msdos-core test-config-include test-codepage $(TEST_CODEPAGE) \
 	test-codepage-screen test-printer $(TEST_PRINTER) test-join-subst join-subst-expect test-backup-restore \
 	backup-restore-expect test-filesys filesys-expect test-replace replace-expect test-move move-expect \
@@ -1122,7 +1129,8 @@ $(HELP_EXE): $(BUILD)/help/HELP.OBJ $(TOOLS) $(BUILD)/libc16.stamp scripts/check
 # GRDOS.HLP, checked against the distribution: the names of ALL_FILES (for
 # C:\DOS, and not the files, which GRDOS.HLP is one of) and of each
 # floppy's (image/files-*k.txt), and the *16 programs, which have their own
-# --help.
+# --help; and the language packages' programs, in C:\LANG, each of which
+# must have a topic (scripts/dist16 langs-programs).
 HELP_TOPICS := $(sort $(wildcard help/topics/*.txt))
 
 $(BUILD)/help/files.txt: Makefile dist16/lock
@@ -1132,7 +1140,7 @@ $(BUILD)/help/files.txt: Makefile dist16/lock
 $(HELP_HLP): $(HELP_TOPICS) $(BUILD)/help/files.txt $(foreach f,$(FORMATS),image/files-$(f)k.txt) scripts/mkhelp \
 	dist16/lock
 	scripts/mkhelp --cf $(BUILD)/help/files.txt $(foreach f,$(FORMATS),--floppy $(f)=image/files-$(f)k.txt) \
-	  --dist16 '$(notdir $(DIST16_EXTRA))' help/topics $@
+	  --dist16 '$(notdir $(DIST16_EXTRA))' --lang "$$(scripts/dist16 langs-programs)" help/topics $@
 
 # EXE2BIN; the image is padded to the size Microsoft LINK gives it.
 size = $$(scripts/mslink-layout --size $(filter %.OBJ,$^))

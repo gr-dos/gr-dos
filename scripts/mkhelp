@@ -7,7 +7,7 @@ use warnings;
 
 =head1 SYNOPSIS
 
- scripts/mkhelp --cf MANIFEST --floppy 360=LIST ... --dist16 'NAME ...' TOPICS OUT
+ scripts/mkhelp --cf MANIFEST --floppy 360=LIST ... --dist16 'NAME ...' [--lang 'DIR/EXE ...'] TOPICS OUT
 
 =head1 DESCRIPTION
 
@@ -45,6 +45,14 @@ blanks) is a topic or alias.  A C<@DIST16@> line in a topic is replaced
 by the C<*16> programs (their F<.EXE> and F<.COM> files, not dist16's
 F<SOURCES.TXT> or a program's F<.LIC>), and each, without its extension,
 is an alias of that topic, unless it is a topic of its own.
+
+C<--lang> names the language packages' programs (F<docs/lang.md>), each
+as its directory in F<C:\LANG> and its file, F<GWBASIC/GWBASIC.EXE>
+(C<scripts/dist16 langs-programs>). A topic's C<Files:> may name one by
+its file name, and is then told it is in F<C:\LANG\DIR>. Each must be
+in some topic's C<Files:>, so a language added without help fails, as a
+program in F<C:\DOS> does. A language program's name may not also be a
+file of F<C:\DOS> or a floppy, since C<Files:> names files alone.
 
 The file is CRLF text: each topic starts with a line C<@@NAME ALIAS...>,
 then C<NAME - Summary>, its origin and where its files are, a blank line
@@ -91,16 +99,17 @@ sub list_and (@w) {
 }
 
 sub main (@args) {
-  my(%floppy, $cf, @dist16);
+  my(%floppy, $cf, @dist16, @lang);
   while(@args && $args[0] =~ /^--/) {
     my $o = shift @args;
     if($o eq '--cf') { $cf = shift @args }
     elsif($o eq '--floppy') { my($k, $f) = split /=/, shift(@args), 2; $floppy{$k} = $f }
     elsif($o eq '--dist16') { @dist16 = split ' ', shift @args }
+    elsif($o eq '--lang') { @lang = split ' ', shift @args }
     else { die "unknown option $o\n" }
   }
   my($dir, $out) = @args;
-  die "usage: $0 --cf MANIFEST --floppy SIZE=LIST ... --dist16 NAMES TOPICS OUT\n"
+  die "usage: $0 --cf MANIFEST --floppy SIZE=LIST ... --dist16 NAMES [--lang DIR/EXE...] TOPICS OUT\n"
     unless defined $out && defined $cf && %floppy;
 
   # Where each file is.
@@ -112,6 +121,15 @@ sub main (@args) {
     }
   }
   my %dist16 = map { $_ => 1 } @dist16;
+  # Each language's program: its file name => its directory in C:\LANG.
+  my %lang;
+  for my $l (@lang) {
+    my($d, $f) = $l =~ m{^([A-Z0-9_\-]{1,8})/([A-Z0-9_\-]{1,8}\.(?:EXE|COM))$}
+      or die "--lang: $l is not DIR/PROGRAM, a language's directory and program\n";
+    fail("--lang: $f is in C:\\LANG\\$lang{$f} and C:\\LANG\\$d") if $lang{$f};
+    fail("--lang: $f is a language's program and a file of C:\\DOS or a floppy") if $cf{$f} || $on{$f};
+    $lang{$f} = $d;
+  }
 
   # The topics.
   my(%topic, %name_of);
@@ -183,7 +201,7 @@ sub main (@args) {
   my %documented;
   for my $t (values %topic) {
     for my $f ($t->{files}->@*) {
-      fail("$t->{file}: $f is not distributed") unless $cf{$f} || $on{$f};
+      fail("$t->{file}: $f is not distributed") unless $cf{$f} || $on{$f} || $lang{$f};
       $documented{$f} = $t->{name};
     }
   }
@@ -194,6 +212,9 @@ sub main (@args) {
     fail("$f is distributed, but in no topic's Files:");
     $documented{$f} = 1;
   }
+  for my $f (sort keys %lang) {
+    fail("$f, the program of C:\\LANG\\$lang{$f}, is in no topic's Files:") unless $documented{$f};
+  }
 
   die join('', map { "mkhelp: $_\n" } @errors) if @errors;
 
@@ -201,6 +222,7 @@ sub main (@args) {
   my $where = sub ($f) {
     my @w;
     push @w, 'C:\DOS' if $cf{$f};
+    push @w, "C:\\LANG\\$lang{$f}" if $lang{$f};
     my @fl = ($on{$f} // [])->@*;
     if(@fl == keys %floppy) { push @w, 'every floppy' }
     elsif(@fl) { push @w, 'the ' . list_and(map { $floppy_name{$_} // "$_ KB" } @fl) . ' floppies' =~ s/the (\S+ \S+) floppies$/the $1 floppy/r }

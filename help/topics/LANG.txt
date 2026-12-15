@@ -1,0 +1,34 @@
+Topic: LANG
+Aliases: LANGUAGES PERL PERL16 TCL TCL16
+Summary: The programming languages in C:\LANG, and how to use one
+Origin: GR-DOS
+Group: guide
+Files: PERL.EXE TCL.EXE
+
+A CF install's C:\LANG, and the release ZIP's LANG, have programming
+languages, each a release of its own GitHub project, shipped unchanged:
+  PERL16     Perl 3.044, PERL.EXE, with its library (github.com/gr-dos/perl16)
+  TCL16      Tcl 6.7 (Tiny Tcl 6.8.1), TCL.EXE (github.com/gr-dos/tcl16)
+No language is on the PATH until you ask for it, so none takes the
+place of a command in C:\DOS. Each has a script beside its directory,
+C:\LANG\PERL16.BAT, say, which adds its directory to the end of this
+session's PATH, once however often it runs. Or run the program by its
+full name, C:\LANG\PERL16\PERL.EXE: it finds what it needs beside it.
+
+Examples
+  C:\LANG\PERL16
+    Puts Perl on the PATH, for this session.
+  CALL C:\LANG\TCL16
+    Puts Tcl on the PATH, from a batch file such as D:\AUTOEXEC.BAT.
+  PERL -v
+    Runs Perl, once it is on the PATH.
+
+Notes
+  The script leaves PATH as it was, and says why, if the language is
+  not all there, if PATH is too long to add to (78 characters for
+  PERL16; the README.txt of the release ZIP gives each one's limit), or
+  if the environment is full: then make room with
+  SHELL=C:\COMMAND.COM /E:512 /P in CONFIG.SYS, or run the program by
+  its full name. Every update of a CF card replaces C:\LANG: keep your
+  own languages and scripts on D:. Each language's license is in its
+  directory.
