@@ -1378,6 +1378,8 @@ sub prog ($name, %r) {
   ok($rc == 0 && $o =~ /SOURCES\.TXT +where to get the source of LANG\\PERL16$/m && $o !~ /PERL\.EXE/, 'bin-list: SOURCES.TXT names the lang') or diag($o);
   ($rc, $o) = dist16($dir, 'langs-list');
   ok($rc == 0 && $o eq join('', map { "LANG/$_\n" } 'PERL16.BAT', sort keys %pkg), 'langs-list: the script and the files under LANG') or diag($o);
+  ($rc, $o) = dist16($dir, 'langs-programs');
+  ok($rc == 0 && $o eq "PERL16/PERL.EXE\n", 'langs-programs: each language\'s program, in its directory') or diag($o);
 
   # fetch: LANG, as the archive has it, the script, the manifest, the
   # license and the source.

@@ -32,6 +32,7 @@ use GRDOS::Games qw( dos_name_ok );
  scripts/dist16 [OPTIONS] games-list   # the game files, under GAMES
  scripts/dist16 [OPTIONS] langs        # README.txt's section on the languages
  scripts/dist16 [OPTIONS] langs-list   # the language files, under LANG
+ scripts/dist16 [OPTIONS] langs-programs  # each language's program, DIR/EXE, for HELP
  scripts/dist16 [OPTIONS] check-dist DIR DEST  # the ZIP's tree or the CF files: source, licenses
 
 =head1 DESCRIPTION
@@ -2497,7 +2498,7 @@ sub files_under ($dir) {
 sub main (@args) {
   GetOptionsFromArray(\@args, \%opt, 'config=s', 'lock=s', 'cache=s', 'api=s', 'github=s', 'raw=s', 'reserved=s',
     'game-max-file=i', 'game-max-total=i', 'activate=s')
-    or die "usage: scripts/dist16 [OPTIONS] resolve|check|fetch DEST|list|notices DEST|bin-list|sources|games|games-list|langs|langs-list|check-dist DIR DEST\n";
+    or die "usage: scripts/dist16 [OPTIONS] resolve|check|fetch DEST|list|notices DEST|bin-list|sources|games|games-list|langs|langs-list|langs-programs|check-dist DIR DEST\n";
   my $cmd = shift(@args) // '';
   if($cmd eq 'resolve' || $cmd eq 'check') {
     my $c = read_config($opt{config});
@@ -2558,6 +2559,11 @@ sub main (@args) {
     print games_text($programs, @$games);
     return 0;
   }
+  if($cmd eq 'langs-programs') {
+    my(undef, undef, $langs) = read_lock_all();
+    say "$_->{dir}/$_->{exe}" for @$langs;
+    return 0;
+  }
   if($cmd eq 'games-list') {
     my(undef, $games) = read_lock_all();
     say "$GAMES/$_->{path}" for map { $_->{files}->@* } @$games;
@@ -2583,7 +2589,7 @@ sub main (@args) {
     printf "  BIN\\%-12s where to get the source of %s\n", $SOURCES, join ', ', @s if @s;
     return 0;
   }
-  die "usage: scripts/dist16 [OPTIONS] resolve|check|fetch DEST|list|notices DEST|bin-list|sources|games|games-list|langs|langs-list|check-dist DIR DEST\n";
+  die "usage: scripts/dist16 [OPTIONS] resolve|check|fetch DEST|list|notices DEST|bin-list|sources|games|games-list|langs|langs-list|langs-programs|check-dist DIR DEST\n";
 }
 
 my $rc = eval { main(@ARGV) };
