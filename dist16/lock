@@ -50,6 +50,7 @@ notice gr-dos/patch16 NOTICE 71c0f3235d97204d9b8256b75d9b33256eda92ecc9f3d3abdd8
 depend gr-dos/patch16 gr-dos/libc16 v0.05 b56c7fe3e0df324a470f5ad74ed8a0f3035d0a5b libc16-0.05-src.tar.gz 183198 627050a5e57cd561c36eba28852f1f16702117979a9e690049699797af0d7fd1 MIT LICENSE a22780350c1d4bc362d0a348892255666e54e529a4d5d1999b38c1f68949dbfe
 skip gr-dos/perl16 excluded a language package (dist16/config lang), in LANG
 program gr-dos/retrofetch16 v0.01 20306d863206caa856eaab146ede39e7dfd12dff retrofch.exe RETROFCH.EXE 18234 5565a639b14cd6db2114adb1d50993c76c4ae77f586cf80f65db52b5cf5d9c47 MIT LICENSE a22780350c1d4bc362d0a348892255666e54e529a4d5d1999b38c1f68949dbfe
+skip gr-dos/rogue16 unavailable no release
 program gr-dos/tail16 v0.01 9b60e8c64d2be7409842a366d1853b3a0cddd7d1 tail.com TAIL.COM 2853 19cf40f438d3c09c0b954865181c40ed694e718eda9d8364f633270ffa969626 MIT LICENSE a22780350c1d4bc362d0a348892255666e54e529a4d5d1999b38c1f68949dbfe
 program gr-dos/tar16 v0.03 674ad72e06edcf621ff8378ab5b2f80df1874055 tar.exe TAR.EXE 20758 430e8b6252ad63ea91cd682e7a6187214cb178baf21f0b11ebe30714e852049d MIT LICENSE a22780350c1d4bc362d0a348892255666e54e529a4d5d1999b38c1f68949dbfe
 skip gr-dos/tcl16 excluded a language package (dist16/config lang), in LANG
@@ -76,6 +77,13 @@ file gr-dos/zork123 ZORK3.BAT 275 bab5e1f45a82edda707d1b184040f69ded88b604e4fde0
 game-notice gr-dos/zork123 ZORK123/LICENSE.TXT Microsoft's MIT license, for the story files
 game-notice gr-dos/zork123 ZORK123/ZORK123.LIC zork123's MIT license, for the launchers and the packaging
 game-notice gr-dos/zork123 ZORK123/PROVENAN.TXT where each story file comes from: repository, commit, path and SHA-256
+lang gr-dos/gw-basic v0.02 c747322a27c0d3bf71c9a9f61b9f95429992f07b gwbasic-0.02-dos.zip 41127 6b2fb67964b3e455337923cb4b3fdc905cc43fdc54b260c3798636b82fb50a20 MIT LICENSE a22780350c1d4bc362d0a348892255666e54e529a4d5d1999b38c1f68949dbfe GWBASIC GWBASIC.EXE
+file gr-dos/gw-basic GWBASIC/GWBASIC.EXE 51200 2dbd2def802ecb24ff6e1fd922fc161633ad0308ad6121bbe4abd93edc0868ac
+file gr-dos/gw-basic GWBASIC/GWBASIC.LIC 1090 9be140b9f624f623eda303b1c504380471bd14baa725231060abe91a4e5ed18d
+file gr-dos/gw-basic GWBASIC/LICENSE.TXT 3940 e1c84bec8d439684b8e48de85fc721dec634338580a28215b2214824d1913ba3
+file gr-dos/gw-basic GWBASIC/README.TXT 2170 9f98dd59d381417300a6412cdfd82cf4811c5530d72767c8a34b54e22946dc5f
+lang-notice gr-dos/gw-basic GWBASIC/GWBASIC.LIC gw-basic's license, MIT
+lang-notice gr-dos/gw-basic GWBASIC/LICENSE.TXT the notices of GWBASIC.EXE: gw-basic's NOTICE and MIT license, and Microsoft's MIT license for GW-BASIC's source
 lang gr-dos/perl16 v0.01 d9c6b9dae591d72f14cf54dade084f539cc8f4c6 perl16-0.01-dos.zip 174950 873ecfed90a686d0458bc86d9fe9a54955aad611b0053f466a870059e2e0976f GPL-1.0-or-later COPYING b3b511d19c75500f83604bcb37582d3c28d505dc3484cfd8d4dff801b2cf3e55 PERL16 PERL.EXE
 lang-source gr-dos/perl16 perl16-0.01-src.zip 2787714 e23c1630acfde215189eb9b87466b566e21eecf28c9aba1d21b35add57f7be4a README.md
 file gr-dos/perl16 PERL16/COPYING 12735 772618e7311aaa339fa0c344e1c1cd11b789d0f2bb5042cffaff7b70cd07c4e8

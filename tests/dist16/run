@@ -1378,6 +1378,14 @@ sub prog ($name, %r) {
   ok($rc == 0 && $o =~ /SOURCES\.TXT +where to get the source of LANG\\PERL16$/m && $o !~ /PERL\.EXE/, 'bin-list: SOURCES.TXT names the lang') or diag($o);
   ($rc, $o) = dist16($dir, 'langs-list');
   ok($rc == 0 && $o eq join('', map { "LANG/$_\n" } 'PERL16.BAT', sort keys %pkg), 'langs-list: the script and the files under LANG') or diag($o);
+  ($rc, $o) = dist16($dir, 'langs-programs');
+  ok($rc == 0 && $o eq "PERL16/PERL.EXE\n", 'langs-programs: each language\'s program, in its directory') or diag($o);
+  # The build writes HELP's language list from it, and stops if it
+  # fails: so a lock it cannot read fails, and lists none.
+  spew("$dir/lock", "$first" . "lang gr-dos/broken16 v0.01\n");
+  ($rc, $o) = dist16($dir, 'langs-programs');
+  ok($rc != 0 && $o !~ m{^PERL16/PERL\.EXE$}m && $o =~ /a lang line has/, 'langs-programs: a malformed lock fails, and lists no program') or diag($o);
+  spew("$dir/lock", $first);
 
   # fetch: LANG, as the archive has it, the script, the manifest, the
   # license and the source.

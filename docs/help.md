@@ -114,13 +114,24 @@ summaries.
 ### Kept in step with the distribution
 
 `make` runs `scripts/mkhelp` with the names of the CF install's files
-(`ALL_FILES`), each floppy's list (`image/files-*k.txt`), and the `*16`
-programs (`dist16/lock`). It fails unless:
+(`ALL_FILES`), each floppy's list (`image/files-*k.txt`), the `*16`
+programs (`dist16/lock`), and each language package's program in
+`C:\LANG` ([lang.md](lang.md), `scripts/dist16 langs-programs`, which
+the build writes to `langs.txt` first, so that if it fails, so does the
+build). It fails unless:
 
 - every program and data file distributed is in some topic's `Files:`,
   but the kernel's files, `COMMAND.COM` (whose commands are the `internal`
   topics), `AUTOEXEC.BAT` and the `*16` programs, which have their own
   `--help` (the `DIST16` topic lists them, and each is an alias of it);
+- every language's program is in some topic's `Files:`, whose "where"
+  line then names its directory (`PERL.EXE: in C:\LANG\PERL16.`):
+  `PERL.EXE` and `TCL.EXE` are in the `LANG` guide, and `GWBASIC.EXE`
+  has a topic of its own;
+- no language's program is, less its extension, the command of another
+  language's program or of a `.COM`, `.EXE` or `.BAT` file of `C:\DOS`,
+  a floppy or the `*16` programs: DOS runs `FOO` as `FOO.COM`, `FOO.EXE`
+  or `FOO.BAT`, so one would hide the other;
 - every file a topic names is distributed;
 - every topic name and alias is unique and in upper case;
 - the text is ASCII, in lines of at most 79 characters;
@@ -131,6 +142,18 @@ program that is not distributed, fails the build, and the "where" lines
 always match the floppies.
 
 ## Tests
+
+`make test-mkhelp` (`tests/mkhelp/run`, offline) runs `scripts/mkhelp`
+on small topic sets to check `--lang`: the "where" line of a language's
+program, and a failure when a language's program has no topic, a topic
+names a language that is not distributed, two languages have the same
+program, a language's program is also a file of `C:\DOS`, a language's
+program is the same command as a file of `C:\DOS`, a `*16` program or
+another language's program with another extension (`FIND.COM` and
+`FIND.EXE`, `GO.EXE` and `GO.BAT`), or `--lang` names something other
+than `DIR/PROGRAM`; and `--lang-file`, the languages from a file, which
+fails if the file is not there. `make test-dist16` checks that
+`langs-programs` fails, listing nothing, on a lock it cannot read.
 
 `make test-floppy-720`, `test-floppy-1200` and `test-floppy-1440` run
 HELP from A: (`tests/floppy/floppy.bat`): `HELP XCOPY.EXE` and the alias

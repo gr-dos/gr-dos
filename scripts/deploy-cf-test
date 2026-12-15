@@ -58,7 +58,10 @@ F<C:\LANG\PERL16\PERL.EXE> runs by its full name; then C<PERL -v> runs,
 and a script in D: loads a module from F<LIB>; a PATH too long, 79 or
 100 characters (the second once broke COMMAND.COM), a full environment,
 and a missing F<PERL.EXE> are each refused with PATH unchanged, and an
-empty PATH becomes F<C:\LANG\PERL16> (issue #140); at the prompt D:
+empty PATH becomes F<C:\LANG\PERL16> (issue #140); GW-BASIC, not on the
+PATH, runs a BASIC program in D: by its full name, and another by its
+name once F<C:\LANG\GWBASIC.BAT> has run, each writing a result of its
+own to a file that was not there before; at the prompt D:
 set, a typed command runs; then the three saves are Quetzal files on D:,
 and D: is clean;
 
@@ -281,6 +284,8 @@ sub check_langs ($img, $r, $out) {
   ok(scalar(grep { $_->[0] eq 'LANG/TCL16.BAT' } @langs) && scalar(grep { $_->[0] eq 'LANG/TCL16/TCL.EXE' } @langs),
     'the distribution has tcl16 (lang.txt)');
   ok(!defined mread($img, $r->{sys_start}, 'DOS/TCL.EXE', $out), 'C:\DOS has no TCL.EXE: tcl16 is in C:\LANG only');
+  ok(scalar(grep { $_->[0] eq 'LANG/GWBASIC.BAT' } @langs) && scalar(grep { $_->[0] eq 'LANG/GWBASIC/GWBASIC.EXE' } @langs),
+    'the distribution has gw-basic (lang.txt)');
   my $bad = 0;
   for my $g (@langs) {
     my $data = mread($img, $r->{sys_start}, $g->[0], $out);
@@ -301,7 +306,18 @@ sub check_langs ($img, $r, $out) {
 # C:\DOS again after. Then tcl16 (tcl16#14): TCL is not on the PATH, but
 # C:\LANG\TCL16\TCL.EXE runs by its full name from D:\; C:\LANG\TCL16.BAT
 # puts it on the PATH once, however often it runs; and TCL then runs a
-# script in D:\, with nothing else set.
+# script in D:\, with nothing else set. Then gw-basic: GWBASIC is not on
+# the PATH, but C:\LANG\GWBASIC\GWBASIC runs D:\LANGT.BAS by its full name,
+# and after C:\LANG\GWBASIC.BAT, GWBASIC runs D:\LANGP.BAS by its name.
+# GW-BASIC writes to the screen, not to standard output, so it runs under
+# CTTY CON and each program writes a file of its own, LANGT.OUT and
+# LANGP.OUT, with a result of its own, which TYPE sends to AUX. Neither
+# file is there before its run (GWBASIC-STALE), so neither run can pass
+# on an earlier one's file.
+sub gwbasic_program ($n, $out, $label) {
+  return [ "10 F=1:FOR I=1 TO $n:F=F*I:NEXT", qq{20 OPEN "O",#1,"$out"},
+    qq{30 PRINT #1,"gwbasic $label: fact $n "+MID\$(STR\$(F),2)}, '40 CLOSE #1:SYSTEM' ];
+}
 sub path_of_length ($n) {
   my($p, $i) = ('C:\DOS', 0);
   $p .= ';D:\P' . $i++ while length $p < $n;
@@ -310,9 +326,11 @@ sub path_of_length ($n) {
 my %lang_input = ('LANGT.PL' => [ "require 'abbrev.pl';", '%x = ();', "&abbrev(*x, 'list', 'load');",
   'print "abbrev: $x{\'li\'} $x{\'lo\'}\n";', 'print "inc: @INC\n";' ],
   'LANGT.TCL' => [ 'proc fact {n} {if {$n <= 1} {return 1}; return [expr {$n * [fact [expr {$n - 1}]]}]}',
-  'puts "tcl: [pwd] $argc {$argv} [fact 7]"' ]);
-# tcl16's version, as dist16/lock pins it.
+  'puts "tcl: [pwd] $argc {$argv} [fact 7]"' ],
+  'LANGT.BAS' => gwbasic_program(7, 'LANGT.OUT', 'full name'), 'LANGP.BAS' => gwbasic_program(6, 'LANGP.OUT', 'on the PATH'));
+# tcl16's and gw-basic's versions, as dist16/lock pins them.
 my($tcl16) = slurp("$root/dist16/lock") =~ m{^lang gr-dos/tcl16 v(\S+) }m or die "dist16/lock has no lang gr-dos/tcl16\n";
+my($gwbasic) = slurp("$root/dist16/lock") =~ m{^lang gr-dos/gw-basic v(\S+) }m or die "dist16/lock has no lang gr-dos/gw-basic\n";
 my($path79, $path100) = (path_of_length(79), path_of_length(100));
 my $perl16 = 'CALL C:\LANG\PERL16';
 my @lang_bat = ('CTTY AUX', 'ECHO LANG-T1', 'PERL -v', 'C:\LANG\PERL16\PERL.EXE -v',
@@ -323,6 +341,11 @@ my @lang_bat = ('CTTY AUX', 'ECHO LANG-T1', 'PERL -v', 'C:\LANG\PERL16\PERL.EXE 
   'ECHO LANG-T6', 'REN C:\LANG\PERL16\PERL.EXE PERL.EXX', $perl16, 'PATH', 'REN C:\LANG\PERL16\PERL.EXX PERL.EXE',
   'ECHO LANG-T7', 'TCL /?', 'D:', 'C:\LANG\TCL16\TCL.EXE /?', 'C:\LANG\TCL16\TCL.EXE -e "puts [pwd]"', 'C:',
   'CALL C:\LANG\TCL16', 'PATH', 'CALL C:\LANG\TCL16', 'PATH', 'D:', 'TCL LANGT.TCL a b', 'C:', 'SET PATH=C:\DOS',
+  'ECHO LANG-T8', 'D:', 'GWBASIC LANGT', 'IF EXIST LANGT.OUT ECHO GWBASIC-STALE LANGT.OUT',
+  'CTTY CON', 'C:\LANG\GWBASIC\GWBASIC LANGT', 'CTTY AUX', 'TYPE LANGT.OUT', 'DEL LANGT.OUT',
+  'CALL C:\LANG\GWBASIC', 'PATH', 'IF EXIST LANGP.OUT ECHO GWBASIC-STALE LANGP.OUT',
+  'CTTY CON', 'GWBASIC LANGP.BAS', 'CTTY AUX', 'TYPE LANGP.OUT', 'DEL LANGP.OUT',
+  'C:', 'SET PATH=C:\DOS',
   'ECHO LANG-END', 'CTTY CON');
 my $line = sub ($text) { "^\Q$text\E\$" };
 my $added = $line->('perl16 v0.01 is on the PATH: C:\LANG\PERL16');
@@ -340,7 +363,10 @@ my @lang_expect = ('^LANG-T1$', '^Bad command or file name$', '\bThis is perl, v
   $line->("tcl16 v$tcl16 is on the PATH: C:\\LANG\\TCL16"), $line->('PATH=C:\DOS;C:\LANG\TCL16'),
   $line->('C:\LANG\TCL16 is already on the PATH.'), $line->('PATH=C:\DOS;C:\LANG\TCL16'),
   $line->('tcl: D:\ 2 {a b} 5040'),
-  '^LANG-END$', 'count 0 ^GRLANGP', 'count 0 FOR cannot be nested', 'count 0 ^Label not found');
+  '^LANG-T8$', '^Bad command or file name$', $line->('gwbasic full name: fact 7 5040'),
+  $line->("gw-basic v$gwbasic is on the PATH: C:\\LANG\\GWBASIC"), $line->('PATH=C:\DOS;C:\LANG\GWBASIC'),
+  $line->('gwbasic on the PATH: fact 6 720'),
+  '^LANG-END$', 'count 0 GWBASIC-STALE', 'count 0 ^GRLANGP', 'count 0 FOR cannot be nested', 'count 0 ^Label not found');
 
 # The games played at each boot, by D:\AUTOEXEC.BAT: each from its
 # launcher, in C:\GAMES or in a copy of the games root, D:\MOVED, with the
@@ -554,6 +580,8 @@ sub test_size ($size, $out) {
     . ' characters, a full environment and a missing PERL.EXE are refused, PATH unchanged');
   ok($rc == 0, 'tcl16: C:\\LANG\\TCL16\\TCL.EXE runs by its full name from D:\\; C:\\LANG\\TCL16.BAT puts it on the PATH once,'
     . ' and TCL runs a script in D:\\');
+  ok($rc == 0, 'gw-basic: not on the PATH, but C:\\LANG\\GWBASIC\\GWBASIC runs a program in D:\\ by its full name;'
+    . ' C:\\LANG\\GWBASIC.BAT puts it on the PATH, and GWBASIC runs another, each with its own result');
   for my $n (1 .. 3) {
     my $save = mread($img, $r->{logical}[0][1], "SAVES/ZORK123/ZORK$n.SAV", $out) // '';
     ok(substr($save, 0, 4) eq 'FORM' && substr($save, 8, 4) eq 'IFZS', "D:\\SAVES\\ZORK123\\ZORK$n.SAV is a Quetzal save");

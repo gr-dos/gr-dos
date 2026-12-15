@@ -26,7 +26,8 @@ and pinned in `dist16/lock` ([`docs/dist16.md`](docs/dist16.md)), and games in
 played with z16, saving to `D:\SAVES` ([`docs/games.md`](docs/games.md)), and
 programming languages in `LANG`, `C:\LANG` on a CF install, each put on
 the `PATH` only when its script is run: Perl 3.044 from perl16, with
-`C:\LANG\PERL16`, and Tcl 6.7 from tcl16, with `C:\LANG\TCL16`
+`C:\LANG\PERL16`, Tcl 6.7 from tcl16, with `C:\LANG\TCL16`, and
+Microsoft's GW-BASIC from gw-basic, with `C:\LANG\GWBASIC`
 ([`docs/lang.md`](docs/lang.md)). Apart from the GR-DOS branding of the
 banner, `VER` and FDISK's menu (`patches/branding`), and the kernel's GR-DOS
 identification call (`patches/kernel`, [`docs/grver.md`](docs/grver.md)), the kernel's
@@ -231,7 +232,9 @@ gr-dos-VERSION/
 │   ├── PERL16.BAT    puts LANG\PERL16 on the PATH, when run
 │   ├── PERL16/       PERL.EXE, its LIB, and their licenses
 │   ├── TCL16.BAT     puts LANG\TCL16 on the PATH, when run
-│   └── TCL16/        TCL.EXE and its licenses
+│   ├── TCL16/        TCL.EXE and its licenses
+│   ├── GWBASIC.BAT   puts LANG\GWBASIC on the PATH, when run
+│   └── GWBASIC/      GWBASIC.EXE and its licenses
 ├── BUILDINFO         the commit and tool versions
 ├── SHA256SUMS        checksums of the files in the ZIP
 └── LOGS/
@@ -317,6 +320,9 @@ MIT. Tcl16's TCL.EXE ([tcl16](https://github.com/gr-dos/tcl16)), in
 `LANG\TCL16`, is under the Tcl license, with Tiny Tcl's notice; GitHub does not recognize that license,
 so `dist16/config` names it, pinned to the license file's SHA-256
 ([`docs/dist16.md`](docs/dist16.md#license-overrides), issue #83).
+GW-BASIC's GWBASIC.EXE ([gw-basic](https://github.com/gr-dos/gw-basic)), in
+`LANG\GWBASIC`, is built from Microsoft's GW-BASIC source (MIT) and is
+MIT; its `LICENSE.TXT` has both notices.
 SPROCKET.EXE is [plicease/sprocket](https://github.com/plicease/sprocket)'s,
 MIT, and linked with libc16 (MIT) rather than Open Watcom's runtime; its
 release's license notice is shipped beside it as SPROCKET.LIC

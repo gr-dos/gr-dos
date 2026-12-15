@@ -25,6 +25,20 @@ C:\LANG\TCL16\           its README, TCL16.LIC (the Tcl license) and
                          LICENSE.TXT (every notice TCL.EXE needs)
 ```
 
+The third is Microsoft's GW-BASIC, from the 1983 source Microsoft
+published under the MIT license, built for GR-DOS by
+[gr-dos/gw-basic](https://github.com/gr-dos/gw-basic) with its own
+screen, keyboard and device layer. `GWBASIC.EXE` needs nothing beside
+it:
+
+```text
+C:\LANG\GWBASIC.BAT          puts C:\LANG\GWBASIC on this session's PATH
+C:\LANG\GWBASIC\GWBASIC.EXE  GW-BASIC (gw-basic 0.02); HELP GWBASIC
+C:\LANG\GWBASIC\             its README, GWBASIC.LIC (gw-basic's MIT
+                             license) and LICENSE.TXT (every notice
+                             GWBASIC.EXE needs, Microsoft's among them)
+```
+
 A language is not on the `PATH` until you ask for it. `C:\LANG` is not
 on the `PATH` that `C:\AUTOEXEC.BAT` sets, and nothing activates a
 language at boot: a language's commands never shadow `C:\DOS`'s, and the
@@ -256,7 +270,9 @@ manifest for the CF install. From there:
 To add another, such as a C compiler, add its `lang` and `lang-notice`
 lines (and a `license-override` if GitHub does not recognize its
 license), run `make dist16-resolve`, and review the lock; its script is
-generated like `PERL16.BAT`. A language's repository is never also a
+generated like `PERL16.BAT`. Its program needs a HELP topic, or a line in
+the `LANG` guide (`help/topics/LANG.txt`): the build fails without one
+([help.md](help.md)). A language's repository is never also a
 `*16` program in `C:\DOS`: discovery skips it (`skip ... a language
 package`), and an `include` or `exclude` of it is a config error. That
 is how tcl16 moved from `C:\DOS` to `C:\LANG`: its `lang` line, with no
@@ -296,3 +312,12 @@ ran `TCL` from the default `PATH` now runs `CALL C:\LANG\TCL16` first, or
   activation; `C:\LANG\TCL16\TCL.EXE` runs `/?` and `-e "puts [pwd]"` by
   its full name from D:; `C:\LANG\TCL16` activates it once, twice leaving
   one entry; and `TCL` then runs a script in D:.
+  `GWBASIC LANGT` fails before activation; `C:\LANG\GWBASIC\GWBASIC`
+  runs `D:\LANGT.BAS` by its full name, and `GWBASIC LANGP.BAS` after
+  `C:\LANG\GWBASIC`. GW-BASIC writes to the screen, not to standard
+  output, so it runs under `CTTY CON`, and each program writes a file
+  of its own with a result of its own (`LANGT.OUT`, fact 7;
+  `LANGP.OUT`, fact 6), which the test reads; neither file may be
+  there before its run, so neither run passes on an earlier one's file.
+- `make test-mkhelp` (`tests/mkhelp/run`, offline): each language's
+  program must have a HELP topic ([help.md](help.md)).

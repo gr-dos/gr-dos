@@ -9,6 +9,7 @@ Guides
   GAMES       * The games in C:\GAMES, and where they save
   GRDOS       * What GR-DOS adds to MS-DOS 4.00, and its licenses
   HARDDISK    * Installing GR-DOS on a hard disk or CF card
+  LANG        * The programming languages in C:\LANG, and how to use one
   START       * Getting started with GR-DOS
 
 Commands (programs)
@@ -21,6 +22,5 @@ Commands (programs)
   COMMAND       The command interpreter, COMMAND.COM: the prompt and batch
                  files
   COMP          Compares files byte by byte
-  DEBUG         Tests, changes and assembles programs, and edits memory and
  INDEX  Line 1  WRAP  Q quit
 attr 24: 70x80
