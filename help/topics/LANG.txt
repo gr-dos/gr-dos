@@ -9,6 +9,7 @@ A CF install's C:\LANG, and the release ZIP's LANG, have programming
 languages, each a release of its own GitHub project, shipped unchanged:
   PERL16     Perl 3.044, PERL.EXE, with its library (github.com/gr-dos/perl16)
   TCL16      Tcl 6.7 (Tiny Tcl 6.8.1), TCL.EXE (github.com/gr-dos/tcl16)
+  GWBASIC    Microsoft's GW-BASIC, GWBASIC.EXE (HELP GWBASIC)
 No language is on the PATH until you ask for it, so none takes the
 place of a command in C:\DOS. Each has a script beside its directory,
 C:\LANG\PERL16.BAT, say, which adds its directory to the end of this

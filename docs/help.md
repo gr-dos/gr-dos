@@ -125,7 +125,8 @@ fails unless:
   `--help` (the `DIST16` topic lists them, and each is an alias of it);
 - every language's program is in some topic's `Files:`, whose "where"
   line then names its directory (`PERL.EXE: in C:\LANG\PERL16.`):
-  `PERL.EXE` and `TCL.EXE` are in the `LANG` guide;
+  `PERL.EXE` and `TCL.EXE` are in the `LANG` guide, and `GWBASIC.EXE`
+  has a topic of its own;
 - every file a topic names is distributed;
 - every topic name and alias is unique and in upper case;
 - the text is ASCII, in lines of at most 79 characters;

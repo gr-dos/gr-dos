@@ -117,3 +117,14 @@ lang-notice gr-dos/perl16 PERL16/LIBK16.TXT libkitchen16's MIT license, for its 
 lang gr-dos/tcl16 tag=v0.03 asset=tcl16-0.03-dos.zip checksum=tcl16-0.03-dos.zip.sha256 dir=TCL16 exe=TCL.EXE license-file=TCL16/TCL16.LIC
 lang-notice gr-dos/tcl16 TCL16/TCL16.LIC Tcl16's license, the Tcl license
 lang-notice gr-dos/tcl16 TCL16/LICENSE.TXT the notices of everything in TCL.EXE: Tcl16's and Tiny Tcl 6.8.1's (the Tcl license), and libc16's and libkitchen16's (MIT)
+#
+# gr-dos/gw-basic: Microsoft's 1983 GW-BASIC, built from its MIT source
+# with gw-basic's own screen, keyboard and device layer (gr-dos/gw-basic
+# issue #1). GWBASIC.EXE alone: it needs no other file and nothing in
+# the environment. GitHub finds the repository's LICENSE as MIT, so no
+# override; GWBASIC.LIC is that LICENSE, and LICENSE.TXT has every notice
+# GWBASIC.EXE needs: gw-basic's NOTICE and LICENSE, and Microsoft's. MIT
+# needs no source= (the release has gwbasic-0.01-src.zip all the same).
+lang gr-dos/gw-basic tag=v0.02 asset=gwbasic-0.02-dos.zip checksum=gwbasic-0.02-dos.zip.sha256 dir=GWBASIC exe=GWBASIC.EXE license-file=GWBASIC/GWBASIC.LIC
+lang-notice gr-dos/gw-basic GWBASIC/GWBASIC.LIC gw-basic's license, MIT
+lang-notice gr-dos/gw-basic GWBASIC/LICENSE.TXT the notices of GWBASIC.EXE: gw-basic's NOTICE and MIT license, and Microsoft's MIT license for GW-BASIC's source

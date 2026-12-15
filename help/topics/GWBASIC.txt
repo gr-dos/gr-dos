@@ -1,0 +1,44 @@
+Topic: GWBASIC
+Aliases: GW-BASIC BASIC
+Summary: Microsoft's GW-BASIC interpreter, from 1983, in C:\LANG
+Origin: gw-basic
+Group: command
+Files: GWBASIC.EXE
+
+Syntax
+  GWBASIC [[drive:]filename]
+
+  filename     A BASIC program to load and run. Without an extension,
+               .BAS is added.
+
+GWBASIC alone starts at the Ok prompt. Type a program's lines, or LOAD
+one, and RUN it; SYSTEM goes back to DOS. The keys F1 to F10 hold LIST,
+RUN, LOAD", SAVE" and the others shown on the bottom line.
+
+GW-BASIC is a language in C:\LANG, not on the PATH until you ask for it
+(HELP LANG): C:\LANG\GWBASIC puts C:\LANG\GWBASIC on this session's
+PATH, and C:\LANG\GWBASIC\GWBASIC.EXE runs by its full name.
+
+Examples
+  C:\LANG\GWBASIC
+    Puts GW-BASIC on the PATH (CALL C:\LANG\GWBASIC in a batch file).
+  GWBASIC
+    Starts GW-BASIC at its Ok prompt.
+  GWBASIC HELLO
+    Loads HELLO.BAS from the current directory and runs it.
+  C:\LANG\GWBASIC\GWBASIC D:PROG.BAS
+    Runs PROG.BAS from D:, without the PATH.
+
+Notes
+  This is the 1983 dialect, older than the GW-BASIC 3.2x most books
+  describe. A file name is a drive and an 8.3 name, such as D:PROG.BAS:
+  there are no directories in a path, so CD to the directory first.
+  There is no CHDIR, MKDIR, RMDIR, SHELL, ENVIRON, TIMER, VIEW, WINDOW,
+  PALETTE, ON TIMER or ON PLAY. SOUND, BEEP and PLAY are silent; the
+  printers, LPT1: to LPT3:, answer Device Unavailable, and the serial
+  ports, COM1: and COM2:, Device Timeout. SCREEN 1 and 2 draw on a CGA.
+  GW-BASIC is gw-basic's, from github.com/gr-dos/gw-basic, built from
+  Microsoft's source (MIT) with gw-basic's own screen, keyboard and
+  device layer (MIT). GR-DOS ships the release's package unchanged,
+  checked against a pinned checksum. C:\LANG\GWBASIC\README.TXT has
+  more, and LICENSE.TXT the licenses.
