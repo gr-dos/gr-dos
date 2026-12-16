@@ -153,7 +153,8 @@ following, in this order:
    root directory.
 7. The directory `GAMES`, with the game packages `dist16/lock` pins
    ([games.md](games.md)): `ZORK1.BAT`, `ZORK2.BAT`, `ZORK3.BAT` and the
-   directory `ZORK123`, as gr-dos/zork123's release has them. The
+   directory `ZORK123`, as gr-dos/zork123's release has them, and
+   `ROGUE.BAT` and `ROGUE16`, as gr-dos/rogue16's has them. The
    distribution lists them in its own manifest, `games.txt`, by path
    (`GAMES/ZORK123/ZORK1.Z3`), and each is checked against its SHA-256 like
    the other files. A distribution without `games.txt` has no `GAMES`.
@@ -378,7 +379,8 @@ Read from the MS-DOS 4.00 source, and followed by `deploy-cf`:
     and `C:\AUTOEXEC.BAT` set `GRSAVE=D:\SAVES`. This boot writes to the
     image: `D:\AUTOEXEC.BAT` plays Zork I and III from `C:\GAMES`, and
     Zork II from a copy of it in `D:\MOVED`, each saving in
-    `D:\SAVES\ZORK123` and returning to its games directory
+    `D:\SAVES\ZORK123` and returning to its games directory, and runs
+    Rogue's launcher, whose errorlevels must come through
     ([games.md](games.md#tests)); the saves must then be on D:, and D:
     clean. `C:\LANG` must hold every file of `lang.txt`, and
     `D:\AUTOEXEC.BAT` activates perl16 and runs it, and checks that

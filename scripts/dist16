@@ -2297,8 +2297,8 @@ directory named after the game's own: with SET GRSAVE=D:\\SAVES, Zork's
 saves go in D:\\SAVES\\ZORK123, created when the game first saves. deploy-cf
 sets GRSAVE=D:\\SAVES in C:\\AUTOEXEC.BAT, since C: is replaced by every
 update and D: is kept. Elsewhere, put SET GRSAVE= and a directory on a
-disk you keep in AUTOEXEC.BAT; without it, saves go in the current
-directory, the game's own.
+disk you keep in AUTOEXEC.BAT; without it, each game saves in its own
+directory.
 
 Game names are their owners' trademarks; the games' licenses grant no
 rights to them. Each game's license and notices are at the end of this

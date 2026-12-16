@@ -15,6 +15,9 @@ discover gr-dos 16
 # hello16 is the template the other gr-dos *16 repositories are made from;
 # HELLO.EXE only prints a greeting.
 exclude gr-dos/hello16 the template for gr-dos *16 programs, not a utility
+# rogue16 is a game package (game, below): its release is a ZIP for
+# C:\GAMES, not a program for C:\DOS.
+exclude gr-dos/rogue16 a game package (dist16/config game), in GAMES
 
 # The tico16 text editor, from another organization. It is on every boot
 # floppy as TICO.EXE, and the 360 KB disk's files are frozen (issue #17),
@@ -82,6 +85,18 @@ game gr-dos/zork123 tag=v0.02 asset=zork123-0.02.zip checksum=zork123-0.02.zip.s
 game-notice gr-dos/zork123 ZORK123/LICENSE.TXT Microsoft's MIT license, for the story files
 game-notice gr-dos/zork123 ZORK123/ZORK123.LIC zork123's MIT license, for the launchers and the packaging
 game-notice gr-dos/zork123 ZORK123/PROVENAN.TXT where each story file comes from: repository, commit, path and SHA-256
+#
+# gr-dos/rogue16: Rogue 5.4.4 for 8086 DOS. ROGUE.BAT runs
+# ROGUE16\ROGUE.EXE, a native program that needs no interpreter; v0.02 is
+# the first with GRSAVE (gr-dos/rogue16#8), and v0.03 the first whose
+# --presentation=unix survives ROGUE.BAT, which splits it at the =
+# (gr-dos/rogue16#10). ROGUE16.LIC is rogue16's own
+# MIT license, which license-file= checks is the repository's LICENSE;
+# COPYING.TXT every notice ROGUE.EXE needs: Rogue 5.4.4's BSD license,
+# rogue16's, and those of libc16 and libkitchen16, linked into it.
+game gr-dos/rogue16 tag=v0.03 asset=rogue16-0.03-dos.zip checksum=rogue16-0.03-dos.zip.sha256 license-file=ROGUE16/ROGUE16.LIC
+game-notice gr-dos/rogue16 ROGUE16/ROGUE16.LIC rogue16's MIT license, for its own files and the packaging
+game-notice gr-dos/rogue16 ROGUE16/COPYING.TXT every notice ROGUE.EXE needs: Rogue 5.4.4's BSD license, rogue16's, libc16's and libkitchen16's
 
 # Language packages (issue #140, docs/lang.md): named here one by one,
 # never discovered as programs, each a release's ZIP holding one

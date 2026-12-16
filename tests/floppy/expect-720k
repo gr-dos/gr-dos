@@ -57,5 +57,5 @@
 ^== FILES$
 
 # The files of A:, the format's with COMP.IN, and the free space
-^ +34 File\(s\) +26624 bytes free$
+^ +34 File\(s\) +25600 bytes free$
 ^GRDOS-TEST-END$

@@ -79,7 +79,8 @@ star16 disk. The lock pins each one's release, archive and every file in
 it, after the programs. [games.md](games.md) has the package contract,
 the config and lock lines, and how they are checked and shipped. The
 current lock ships gr-dos/zork123 v0.02, Zork I, II and III, for Z16.EXE
-(gr-dos/z16 v0.02).
+(gr-dos/z16 v0.02), and gr-dos/rogue16 v0.03, Rogue, which `discover`
+would also find, so it is excluded as a program.
 
 ### Language packages
 

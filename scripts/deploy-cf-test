@@ -374,7 +374,16 @@ my @lang_expect = ('^LANG-T1$', '^Bad command or file name$', '\bThis is perl, v
 # (z16's stream mode) and writes to AUX. The first boot saves each game,
 # under the name z16 offers, in GRSAVE's D:\SAVES\ZORK123; the second,
 # after the updates, restores Zork I's save, and Zork II's, which was made
-# in D:\MOVED.
+# in D:\MOVED. At the first boot, Rogue's launcher also runs under
+# GR-DOS's COMMAND with CALL (gr-dos/rogue16#9), each run checked for its
+# exact errorlevel and for the directory after it: ROGUE -s lists the
+# scores, 0; so does ROGUE --presentation=unix -s, which ROGUE.BAT passes
+# on as two arguments, split at the = (gr-dos/rogue16#10); and
+# --presentation=bad, a save that is not there and a GRSAVE on a drive
+# that is not there each give 1 before the game starts, all in C:\GAMES.
+# Their messages go to standard error, which DOS cannot redirect, but for
+# the unusable GRSAVE's, which ROGUE.EXE run by its path writes to AUX.
+# ROGUE -s runs from D:\MOVED too, its scores still in D:\SAVES\ROGUE16.
 my %game_input = (
   'Z1.IN' => ['open mailbox', 'take leaflet', 'save', '', 'quit', 'y'],
   'Z2.IN' => ['save', '', 'quit', 'y'],
@@ -383,9 +392,32 @@ my %game_input = (
   'R2.IN' => ['restore', '', 'quit', 'y'],
 );
 my $shell = 'C:\COMMAND.COM /C';
+# ROGUE-level N WHAT on AUX if the errorlevel is exactly N (0 or 1);
+# rogue_runs(ARGS => N, ...): CALL ROGUE ARGS, its errorlevel, and CD.
+sub rogue_level ($n, $what) {
+  ($n ? 'IF NOT ERRORLEVEL 2 IF ERRORLEVEL 1' : 'IF NOT ERRORLEVEL 1') . " ECHO ROGUE-level $n $what>AUX";
+}
+sub rogue_runs (@runs) {
+  my @bat;
+  while(my($args, $n) = splice @runs, 0, 2) {
+    push @bat, "CALL ROGUE $args" =~ s/ +\z//r, rogue_level($n, $args eq '' ? 'GRSAVE' : $args), 'CD>AUX';
+  }
+  return @bat;
+}
+sub rogue_expect ($dir, @runs) {
+  my @expect;
+  while(my($args, $n) = splice @runs, 0, 2) {
+    push @expect, "^ROGUE-level $n \Q@{[ $args eq '' ? 'GRSAVE' : $args ]}\E\$", "^\Q$dir\E\$";
+  }
+  return @expect;
+}
 my @game_bat = ('SET>AUX', 'C:', 'CD \GAMES', 'IF EXIST D:\SAVES\ZORK123\ZORK1.SAV GOTO RESTORE',
   "$shell ZORK1 <D:\\Z1.IN >AUX", 'CD>AUX', "$shell ZORK3 <D:\\Z3.IN >AUX", 'CD>AUX',
+  rogue_runs('-s' => 0, '--presentation=unix -s' => 0, '--presentation=bad' => 1, 'NOSUCH.SAV' => 1),
+  'SET GRSAVE=Q:\SAVES', rogue_runs('' => 1), 'ROGUE16\ROGUE.EXE >AUX', rogue_level(1, 'ROGUE.EXE'),
+  'SET GRSAVE=D:\SAVES', 'CD>AUX',
   'MD D:\MOVED', 'XCOPY C:\GAMES D:\MOVED /S >AUX', 'D:', 'CD \MOVED', "$shell ZORK2 <D:\\Z2.IN >AUX", 'CD>AUX',
+  rogue_runs('-s' => 0),
   'CD \\', 'C:', 'GOTO GAMESEND',
   ':RESTORE', "$shell ZORK1 <D:\\R1.IN >AUX", 'CD>AUX', "$shell ZORK2 <D:\\R2.IN >AUX", 'CD>AUX',
   ':GAMESEND', 'CD \\');
@@ -399,7 +431,12 @@ my %game_expect = (
   save => [ $dir_re->('GRSAVE=D:\SAVES'),
     game_opens(1), '^West of House$', '^>take leaflet$', '^Taken\.$', game_file('Save', 1), '^Ok\.$', $dir_re->('C:\GAMES'),
     game_opens(3), '^Endless Stair$', game_file('Save', 3), '^Ok\.$', $dir_re->('C:\GAMES'),
-    '^ +10 File\(s\) copied$', game_opens(2), game_file('Save', 2), '^Ok\.$', $dir_re->('D:\MOVED'),
+    rogue_expect('C:\GAMES', '-s' => 0, '--presentation=unix -s' => 0, '--presentation=bad' => 1, 'NOSUCH.SAV' => 1, '' => 1),
+    '^rogue: cannot write in Q:\\\\SAVES\\\\ROGUE16: ', '^rogue: GRSAVE=Q:\\\\SAVES: its directory cannot be used$',
+    '^Set GRSAVE to a directory that can be written, or clear it \\(SET GRSAVE=\\)\\.$', '^ROGUE-level 1 ROGUE\\.EXE$',
+    $dir_re->('C:\GAMES'),
+    '^ +16 File\(s\) copied$', game_opens(2), game_file('Save', 2), '^Ok\.$', $dir_re->('D:\MOVED'),
+    rogue_expect('D:\MOVED', '-s' => 0),
     'count 0 ^\[Save failed' ],
   restore => [ $dir_re->('GRSAVE=D:\SAVES'),
     game_opens(1), game_file('Restore', 1), '^Ok\.$', '^>inventory$', '^  A leaflet$', $dir_re->('C:\GAMES'),
@@ -576,6 +613,14 @@ sub test_size ($size, $out) {
   ok(screen_quiet("$out/boot-provisioned"), 'with no D:\CONFIG.SYS, the include is silent');
   ok($rc == 0, 'Zork I, II and III start from their launchers in C:\GAMES and in a moved copy, D:\MOVED, save'
     . ' with GRSAVE, and return to the games directory');
+  ok($rc == 0, 'ROGUE, run with CALL under GR-DOS\'s COMMAND, gives errorlevel exactly 0 for -s and for'
+    . ' --presentation=unix -s, and exactly 1 for a bad option, a missing save and an unusable GRSAVE, each in'
+    . ' C:\GAMES after; ROGUE.EXE says why it cannot use GRSAVE');
+  ok($rc == 0, 'ROGUE -s from the moved games root, D:\MOVED, gives errorlevel 0 and leaves the directory D:\MOVED');
+  ok(defined mread($img, $r->{logical}[0][1], 'SAVES/ROGUE16/ROGUE.SCR', $out),
+    'Rogue keeps its scores in GRSAVE\'s D:\SAVES\ROGUE16\ROGUE.SCR');
+  ok(!defined mread($img, $r->{sys_start}, 'GAMES/ROGUE16/ROGUE.SCR', $out), '... and not in C:\GAMES\ROGUE16');
+  ok(!defined mread($img, $r->{logical}[0][1], 'MOVED/ROGUE16/ROGUE.SCR', $out), '... nor in D:\MOVED\ROGUE16');
   ok($rc == 0, 'perl16: C:\\LANG\\PERL16.BAT puts it on the PATH once, PERL -v and a LIB module run; a PATH of 79 or 100'
     . ' characters, a full environment and a missing PERL.EXE are refused, PATH unchanged');
   ok($rc == 0, 'tcl16: C:\\LANG\\TCL16\\TCL.EXE runs by its full name from D:\\; C:\\LANG\\TCL16.BAT puts it on the PATH once,'

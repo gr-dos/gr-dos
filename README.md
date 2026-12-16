@@ -23,7 +23,8 @@ carry the DOS programs of the [gr-dos](https://github.com/gr-dos) organization's
 and disk imaging. They are found on GitHub
 and pinned in `dist16/lock` ([`docs/dist16.md`](docs/dist16.md)), and games in
 `GAMES`, `C:\GAMES` on a CF install: Infocom's original Zork I, II and III,
-played with z16, saving to `D:\SAVES` ([`docs/games.md`](docs/games.md)), and
+played with z16, and Rogue 5.4.4 from rogue16, saving to `D:\SAVES`
+([`docs/games.md`](docs/games.md)), and
 programming languages in `LANG`, `C:\LANG` on a CF install, each put on
 the `PATH` only when its script is run: Perl 3.044 from perl16, with
 `C:\LANG\PERL16`, Tcl 6.7 from tcl16, with `C:\LANG\TCL16`, and
@@ -227,7 +228,9 @@ gr-dos-VERSION/
 ├── SOURCE/           only then: each such program's or language's source archives
 ├── GAMES/            the game packages dist16/lock pins (docs/games.md):
 │   ├── ZORK1.BAT, ZORK2.BAT, ZORK3.BAT   launchers
-│   └── ZORK123/      the Zork story files, with their licenses and provenance
+│   ├── ZORK123/      the Zork story files, with their licenses and provenance
+│   ├── ROGUE.BAT     launcher
+│   └── ROGUE16/      ROGUE.EXE, its manual, README and licenses
 ├── LANG/             the languages dist16/lock pins (docs/lang.md):
 │   ├── PERL16.BAT    puts LANG\PERL16 on the PATH, when run
 │   ├── PERL16/       PERL.EXE, its LIB, and their licenses
