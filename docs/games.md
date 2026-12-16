@@ -107,9 +107,13 @@ SET GRSAVE=D:\SAVES
   can change it. z16 creates `D:\SAVES` and the game's directory the
   first time it saves; Rogue when it starts, since it keeps its score
   list there too. `D:\SAVES` survives every update.
-- **Unset or empty**, saves go where they always did: in the current
-  directory, which a launcher makes the game's own. That is fine on a
-  floppy or a disk you manage yourself, but not on a CF install's C:.
+- **Unset or empty**, saves go where they always did, in the game's own
+  directory, which is how each game finds it: z16 saves in the current
+  directory, which zork123's launchers make `ZORK123`; Rogue, whose
+  launcher does not change directory, saves its game and its score list
+  beside `ROGUE.EXE`, in `ROGUE16`, whatever the current directory is.
+  That is fine on a floppy or a disk you manage yourself, but not on a
+  CF install's C:.
 - **A name typed with a drive or directory** (`A:MINE.SAV`) is used as it
   is; a bare name (`MINE.SAV`) goes in the `GRSAVE` directory too.
 - **Set, but not usable** (a missing drive, a write-protected disk, a
@@ -261,11 +265,15 @@ lines of `dist16/lock`, as for a program ([dist16.md](dist16.md#updating-and-rev
   `D:\SAVES\ZORK123`, and return to the games directory. The three saves
   must then be Quetzal files on D:, and `fsck.fat` must find D: clean.
   Rogue's launcher runs with `CALL`, under GR-DOS's own `COMMAND`, from
-  `C:\GAMES`: `ROGUE -s` must give errorlevel 0, and
-  `--presentation=bad` (which `ROGUE.BAT` gets as two arguments, split
-  at the `=`), a save that is not there and a `GRSAVE` on a drive that
-  is not there errorlevel 1, each leaving the directory `C:\GAMES`. Its score list
-  must then be in `D:\SAVES\ROGUE16`, not in `C:\GAMES\ROGUE16`.
+  `C:\GAMES`, each run checked for its exact errorlevel: `ROGUE -s` and
+  `ROGUE --presentation=unix -s` (which `ROGUE.BAT` gets as two
+  arguments, split at the `=`) must give 0, and `--presentation=bad`, a
+  save that is not there and a `GRSAVE` on a drive that is not there 1,
+  each leaving the directory `C:\GAMES`; `ROGUE.EXE`, run by its path
+  with that `GRSAVE`, must say why it cannot use it. `ROGUE -s` runs
+  from `D:\MOVED` too, giving 0 and leaving `D:\MOVED`. Its score list
+  must then be in `D:\SAVES\ROGUE16`, not in `C:\GAMES\ROGUE16` or
+  `D:\MOVED\ROGUE16`.
   After three updates of C:, the second boot restores Zork I's save, with
   the leaflet it carried, and Zork II's, made in `D:\MOVED`, from
   `C:\GAMES`.
