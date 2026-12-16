@@ -2,10 +2,15 @@
 
 GR-DOS's full distribution carries games: the release ZIP's `GAMES`
 directory, and `C:\GAMES` on a CF card or hard disk installed with
-[`scripts/deploy-cf`](deploy-cf.md). The first are Infocom's original Zork
-I, II and III, from [gr-dos/zork123](https://github.com/gr-dos/zork123),
-played with Z16.EXE, the Z-machine interpreter from
-[gr-dos/z16](https://github.com/gr-dos/z16), in `C:\DOS`.
+[`scripts/deploy-cf`](deploy-cf.md):
+
+- Infocom's original Zork I, II and III, from
+  [gr-dos/zork123](https://github.com/gr-dos/zork123), played with
+  Z16.EXE, the Z-machine interpreter from
+  [gr-dos/z16](https://github.com/gr-dos/z16), in `C:\DOS`;
+- Rogue 5.4.4, the dungeon game, from
+  [gr-dos/rogue16](https://github.com/gr-dos/rogue16), a native DOS
+  program that needs no interpreter.
 
 ```text
 C:\GAMES\ZORK1.BAT       Zork I: The Great Underground Empire
@@ -13,6 +18,9 @@ C:\GAMES\ZORK2.BAT       Zork II: The Wizard of Frobozz
 C:\GAMES\ZORK3.BAT       Zork III: The Dungeon Master
 C:\GAMES\ZORK123\        the story files, README.TXT, LICENSE.TXT,
                          ZORK123.LIC and PROVENAN.TXT
+C:\GAMES\ROGUE.BAT       Rogue: Exploring the Dungeons of Doom
+C:\GAMES\ROGUE16\        ROGUE.EXE, ROGUE.DOC, README.TXT, COPYING.TXT
+                         and ROGUE16.LIC
 ```
 
 To play, go to the games directory and type a launcher's name:
@@ -44,7 +52,10 @@ the same for a native game and for one that needs an interpreter:
   ```
 
   zork123's launchers also check that `ZORK123\ZORK1.Z3` is there first,
-  and say how to run them if not.
+  and say how to run them if not. A native game's launcher need not
+  change directory at all: rogue16's `ROGUE.BAT` runs
+  `ROGUE16\ROGUE.EXE %1 ... %9` from the games root, so it is still there
+  when the game ends, and the game's exit status is the launcher's.
 - **A directory of its own.** The game's files, in one or more
   directories beside the launchers, such as `ZORK123`. Two packages may
   not share a name at the root, launcher or directory.
@@ -53,15 +64,18 @@ the same for a native game and for one that needs an interpreter:
   ends. No path under `\GAMES\` is longer than DOS's 64 characters.
 - **No interpreter inside.** A game that needs one names it; the
   distribution ships it in `C:\DOS`, on the `PATH`. zork123 needs z16
-  v0.02 or later, the first with `GRSAVE` (below).
+  v0.02 or later, the first with `GRSAVE` (below). rogue16 needs none.
 - **Licenses and provenance in its directory.** A package must carry its
   repository's license (`license-file=`, below), so a CF install has it
   beside the game, not only the release ZIP's README; and any other
   notice its files need, such as the story files' own. zork123 keeps
   `LICENSE.TXT`, Microsoft's MIT license of the story files, apart from
   `ZORK123.LIC`, its own MIT license of the launchers and packaging, and
-  `PROVENAN.TXT`, where each story file comes from. The MIT license grants
-  no trademark rights; Zork is named only to say what the games are.
+  `PROVENAN.TXT`, where each story file comes from. rogue16 has
+  `ROGUE16.LIC`, its own MIT license, and `COPYING.TXT`, every notice
+  `ROGUE.EXE` needs (Rogue's BSD license among them). The MIT license
+  grants no trademark rights; Zork is named only to say what the games
+  are.
 
 Moving the whole games root (`C:\GAMES` to `D:\OLD\GAMES`, say) is
 supported: the launchers find their directories relative to it. Moving a
@@ -86,19 +100,26 @@ SET GRSAVE=D:\SAVES
 | Game | Saves in |
 |---|---|
 | Zork I, II, III (`C:\GAMES\ZORK123`) | `D:\SAVES\ZORK123\ZORK1.SAV`, `ZORK2.SAV`, `ZORK3.SAV` |
+| Rogue (`C:\GAMES\ROGUE16`) | `D:\SAVES\ROGUE16\ROGUE.SAV`, and the score list, `ROGUE.SCR` |
 
 - **On a CF install**, `deploy-cf` writes `SET GRSAVE=D:\SAVES` into the
   generated `C:\AUTOEXEC.BAT`, before it calls `D:\AUTOEXEC.BAT`, which
-  can change it. The interpreter creates `D:\SAVES` and the game's
-  directory the first time it saves. `D:\SAVES` survives every update.
+  can change it. z16 creates `D:\SAVES` and the game's directory the
+  first time it saves; Rogue when it starts, since it keeps its score
+  list there too. `D:\SAVES` survives every update.
 - **Unset or empty**, saves go where they always did: in the current
   directory, which a launcher makes the game's own. That is fine on a
   floppy or a disk you manage yourself, but not on a CF install's C:.
 - **A name typed with a drive or directory** (`A:MINE.SAV`) is used as it
   is; a bare name (`MINE.SAV`) goes in the `GRSAVE` directory too.
+- **Set, but not usable** (a missing drive, a write-protected disk, a
+  file in the way, or a path longer than DOS's 79 characters), Rogue
+  does not start: it says what is wrong and to set `GRSAVE` to a
+  directory it can write, or clear it, and exits with errorlevel 1. It
+  never saves in `C:\GAMES` instead.
 
-z16 implements it (gr-dos/z16#8; its README's "Save directory"), and
-agi16 is to follow (gr-dos/agi16#16). A new interpreter or game should do
+z16 implements it (gr-dos/z16#8; its README's "Save directory"), as does
+rogue16 (gr-dos/rogue16#8), and agi16 is to follow (gr-dos/agi16#16). A new interpreter or game should do
 the same: read `GRSAVE`, take the name of the directory the game's data is
 in, create both when it first saves, and never save in `C:\GAMES` on a CF
 install.
@@ -136,7 +157,14 @@ game gr-dos/zork123 tag=v0.02 asset=zork123-0.02.zip checksum=zork123-0.02.zip.s
 game-notice gr-dos/zork123 ZORK123/LICENSE.TXT Microsoft's MIT license, for the story files
 game-notice gr-dos/zork123 ZORK123/ZORK123.LIC zork123's MIT license, for the launchers and the packaging
 game-notice gr-dos/zork123 ZORK123/PROVENAN.TXT where each story file comes from: repository, commit, path and SHA-256
+game gr-dos/rogue16 tag=v0.03 asset=rogue16-0.03-dos.zip checksum=rogue16-0.03-dos.zip.sha256 license-file=ROGUE16/ROGUE16.LIC
+game-notice gr-dos/rogue16 ROGUE16/ROGUE16.LIC rogue16's MIT license, for its own files and the packaging
+game-notice gr-dos/rogue16 ROGUE16/COPYING.TXT every notice ROGUE.EXE needs: Rogue 5.4.4's BSD license, rogue16's, libc16's and libkitchen16's
 ```
+
+A game whose repository's name ends in 16, as gr-dos/rogue16's does, is
+also found by `discover`, which would take it for a program: it needs an
+`exclude` line too.
 
 | Option | Meaning |
 |---|---|
@@ -232,6 +260,12 @@ lines of `dist16/lock`, as for a program ([dist16.md](dist16.md#updating-and-rev
   title and release, save with the name z16 offers in
   `D:\SAVES\ZORK123`, and return to the games directory. The three saves
   must then be Quetzal files on D:, and `fsck.fat` must find D: clean.
+  Rogue's launcher runs with `CALL`, under GR-DOS's own `COMMAND`, from
+  `C:\GAMES`: `ROGUE -s` must give errorlevel 0, and
+  `--presentation=bad` (which `ROGUE.BAT` gets as two arguments, split
+  at the `=`), a save that is not there and a `GRSAVE` on a drive that
+  is not there errorlevel 1, each leaving the directory `C:\GAMES`. Its score list
+  must then be in `D:\SAVES\ROGUE16`, not in `C:\GAMES\ROGUE16`.
   After three updates of C:, the second boot restores Zork I's save, with
   the leaflet it carried, and Zork II's, made in `D:\MOVED`, from
   `C:\GAMES`.

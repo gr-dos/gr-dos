@@ -50,7 +50,7 @@ notice gr-dos/patch16 NOTICE 71c0f3235d97204d9b8256b75d9b33256eda92ecc9f3d3abdd8
 depend gr-dos/patch16 gr-dos/libc16 v0.05 b56c7fe3e0df324a470f5ad74ed8a0f3035d0a5b libc16-0.05-src.tar.gz 183198 627050a5e57cd561c36eba28852f1f16702117979a9e690049699797af0d7fd1 MIT LICENSE a22780350c1d4bc362d0a348892255666e54e529a4d5d1999b38c1f68949dbfe
 skip gr-dos/perl16 excluded a language package (dist16/config lang), in LANG
 program gr-dos/retrofetch16 v0.01 20306d863206caa856eaab146ede39e7dfd12dff retrofch.exe RETROFCH.EXE 18234 5565a639b14cd6db2114adb1d50993c76c4ae77f586cf80f65db52b5cf5d9c47 MIT LICENSE a22780350c1d4bc362d0a348892255666e54e529a4d5d1999b38c1f68949dbfe
-skip gr-dos/rogue16 unavailable no release
+skip gr-dos/rogue16 excluded a game package (dist16/config game), in GAMES
 program gr-dos/tail16 v0.01 9b60e8c64d2be7409842a366d1853b3a0cddd7d1 tail.com TAIL.COM 2853 19cf40f438d3c09c0b954865181c40ed694e718eda9d8364f633270ffa969626 MIT LICENSE a22780350c1d4bc362d0a348892255666e54e529a4d5d1999b38c1f68949dbfe
 program gr-dos/tar16 v0.03 674ad72e06edcf621ff8378ab5b2f80df1874055 tar.exe TAR.EXE 20758 430e8b6252ad63ea91cd682e7a6187214cb178baf21f0b11ebe30714e852049d MIT LICENSE a22780350c1d4bc362d0a348892255666e54e529a4d5d1999b38c1f68949dbfe
 skip gr-dos/tcl16 excluded a language package (dist16/config lang), in LANG
@@ -63,6 +63,15 @@ program gr-dos/z16 v0.02 7a220f2030744bf5061f52fa0f457cc556df1b92 z16.exe Z16.EX
 program plicease/sprocket v0.8.0 4d7ddb079ff293d36e531a8c43e91e37dd38e08a sprocket.exe SPROCKET.EXE 34268 7f382487672552e58dc7ebdea6aadffc879c96b2978b364d618e781ae253558a MIT LICENSE a22780350c1d4bc362d0a348892255666e54e529a4d5d1999b38c1f68949dbfe
 license-asset plicease/sprocket sprocket-exe-license.txt SPROCKET.LIC 1069 a22780350c1d4bc362d0a348892255666e54e529a4d5d1999b38c1f68949dbfe
 program tico-edit/tico16 v0.04 99307f387328eb55f4d8f08cba439b3dcf0b6d0a tico.exe TICO.EXE 19702 73009d6efcbbc4fc926aaaad6141bce83cd5302453f961c8bf4f36449bf13534 MIT LICENSE a22780350c1d4bc362d0a348892255666e54e529a4d5d1999b38c1f68949dbfe
+game gr-dos/rogue16 v0.03 36ce128478aab1ecb33f44063e0f883ceacd2473 rogue16-0.03-dos.zip 94811 d3a89c7f26d65dce475cf49413b001b653187a5cdd51ce2c61a9ab504e587c29 MIT LICENSE a22780350c1d4bc362d0a348892255666e54e529a4d5d1999b38c1f68949dbfe
+file gr-dos/rogue16 ROGUE.BAT 287 251fd1048d3b6fe1e452c71c17cf4b8a2f25ac5201d5fba6f5f77c6a346f29cc
+file gr-dos/rogue16 ROGUE16/ROGUE.EXE 138442 e9afae6c98795565d6a9b7b32adf6bbf1d8b7efcdf6321290c5f03fb45fe3051
+file gr-dos/rogue16 ROGUE16/ROGUE.DOC 27921 392be3284199f94ee6280b6fa8deb2a3eef03c3056a3473be164a0fa936e269d
+file gr-dos/rogue16 ROGUE16/README.TXT 6013 55430e54c96c5bc9304e02d2fc44bff5f099d46bc35f2abaa80ad5b059a9a50a
+file gr-dos/rogue16 ROGUE16/COPYING.TXT 9475 e464efee2a2585a63085a66c4628adeb7e7c9cd55e0304792eaa086d4e992973
+file gr-dos/rogue16 ROGUE16/ROGUE16.LIC 1090 9be140b9f624f623eda303b1c504380471bd14baa725231060abe91a4e5ed18d
+game-notice gr-dos/rogue16 ROGUE16/ROGUE16.LIC rogue16's MIT license, for its own files and the packaging
+game-notice gr-dos/rogue16 ROGUE16/COPYING.TXT every notice ROGUE.EXE needs: Rogue 5.4.4's BSD license, rogue16's, libc16's and libkitchen16's
 game gr-dos/zork123 v0.02 b5b156038a016afcf1ef85cc59e0c6cf502170f3 zork123-0.02.zip 195505 e3028f1d23493de222ebc9e46583f2dab5cbaf9f43a98eb4621453ee782fca39 MIT LICENSE a22780350c1d4bc362d0a348892255666e54e529a4d5d1999b38c1f68949dbfe
 file gr-dos/zork123 ZORK1.BAT 273 59fdaed5b026ec1366ee2d7f7c49b6da79500859065b26723dcbb628c528b179
 file gr-dos/zork123 ZORK123/LICENSE.TXT 1087 820ff92d890bd6b411c38249f050d652ffb76c1bc750268be23fd75f4fc67f29
