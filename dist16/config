@@ -104,10 +104,11 @@ game-notice gr-dos/rogue16 ROGUE16/COPYING.TXT every notice ROGUE.EXE needs: Rog
 # SOPWITH.BAT runs SOPWITH\SOPWITH.EXE, which needs no interpreter and
 # saves nothing. It is GPL-2.0-or-later, a source-license, so its
 # dist16.source names its source and libc16's, which ship in
-# SOURCE\SOPWITH; v0.02 is the first with them. SOPWITH.LIC is the GPL,
-# which license-file= checks is the repository's LICENSE; COPYING.TXT the
+# SOURCE\SOPWITH; v0.03 is the first at whose commit GitHub finds the GPL
+# (v0.02 has a second license file). SOPWITH.LIC is the GPL, which
+# license-file= checks is the repository's LICENSE; COPYING.TXT the
 # copyrights of SOPWITH.EXE, and libc16's license.
-game gr-dos/sopwith16 tag=v0.02 asset=sopwith16-0.02-dos.zip checksum=sopwith16-0.02-dos.zip.sha256 license-file=SOPWITH/SOPWITH.LIC
+game gr-dos/sopwith16 tag=v0.03 asset=sopwith16-0.03-dos.zip checksum=sopwith16-0.03-dos.zip.sha256 license-file=SOPWITH/SOPWITH.LIC
 game-notice gr-dos/sopwith16 SOPWITH/SOPWITH.LIC the GNU General Public License, version 2, of SOPWITH.EXE and the launcher
 game-notice gr-dos/sopwith16 SOPWITH/COPYING.TXT the copyrights of SOPWITH.EXE, GPL version 2 or later, and libc16's MIT license
 

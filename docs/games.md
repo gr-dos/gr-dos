@@ -71,7 +71,7 @@ the same for a native game and for one that needs an interpreter:
   ends. No path under `\GAMES\` is longer than DOS's 64 characters.
 - **No interpreter inside.** A game that needs one names it; the
   distribution ships it in `C:\DOS`, on the `PATH`. zork123 needs z16
-  v0.02 or later, the first with `GRSAVE` (below). rogue16 and sopwith16 need
+  v0.03 or later, the first with `GRSAVE` (below). rogue16 and sopwith16 need
   none.
 - **Licenses and provenance in its directory.** A package must carry its
   repository's license (`license-file=`, below), so a CF install has it
@@ -182,7 +182,7 @@ game-notice gr-dos/zork123 ZORK123/PROVENAN.TXT where each story file comes from
 game gr-dos/rogue16 tag=v0.03 asset=rogue16-0.03-dos.zip checksum=rogue16-0.03-dos.zip.sha256 license-file=ROGUE16/ROGUE16.LIC
 game-notice gr-dos/rogue16 ROGUE16/ROGUE16.LIC rogue16's MIT license, for its own files and the packaging
 game-notice gr-dos/rogue16 ROGUE16/COPYING.TXT every notice ROGUE.EXE needs: Rogue 5.4.4's BSD license, rogue16's, libc16's and libkitchen16's
-game gr-dos/sopwith16 tag=v0.02 asset=sopwith16-0.02-dos.zip checksum=sopwith16-0.02-dos.zip.sha256 license-file=SOPWITH/SOPWITH.LIC
+game gr-dos/sopwith16 tag=v0.03 asset=sopwith16-0.03-dos.zip checksum=sopwith16-0.03-dos.zip.sha256 license-file=SOPWITH/SOPWITH.LIC
 game-notice gr-dos/sopwith16 SOPWITH/SOPWITH.LIC the GNU General Public License, version 2, of SOPWITH.EXE and the launcher
 game-notice gr-dos/sopwith16 SOPWITH/COPYING.TXT the copyrights of SOPWITH.EXE, GPL version 2 or later, and libc16's MIT license
 ```
