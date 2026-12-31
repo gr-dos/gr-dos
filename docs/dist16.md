@@ -79,8 +79,9 @@ star16 disk. The lock pins each one's release, archive and every file in
 it, after the programs. [games.md](games.md) has the package contract,
 the config and lock lines, and how they are checked and shipped. The
 current lock ships gr-dos/zork123 v0.02, Zork I, II and III, for Z16.EXE
-(gr-dos/z16 v0.02), and gr-dos/rogue16 v0.03, Rogue, which `discover`
-would also find, so it is excluded as a program.
+(gr-dos/z16 v0.02), gr-dos/rogue16 v0.03, Rogue, and gr-dos/sopwith16
+v0.02, Sopwith. `discover` would also find the last two, so they are
+excluded as programs.
 
 ### Language packages
 
@@ -201,7 +202,8 @@ note         tico-edit/tico16 is pinned at v0.02; the latest release is v0.03
 
 `dist16/lock` is written only by `resolve`, sorted by repository, so the
 same GitHub state always gives the same lock; the game packages come
-last, with their `game`, `file` and `game-notice` lines
+last, with their `game`, `file` and `game-notice` lines, and
+`game-source` and `game-depend` under a source license
 ([games.md](games.md#how-the-distribution-gets-them)). Each program line holds:
 
 ```text
@@ -341,7 +343,7 @@ Two families are allowed:
 
 | License | GitHub reports | For |
 |---|---|---|
-| `GPL-2.0-or-later` | `GPL-2.0` | [gr-dos/patch16](https://github.com/gr-dos/patch16), GNU patch 2.2, linked with libc16 (MIT); [gr-dos/gzip16](https://github.com/gr-dos/gzip16), GNU gzip 1.2.4's own 1993 MS-DOS program, unchanged, linked with nothing of ours (issue #103) |
+| `GPL-2.0-or-later` | `GPL-2.0` | [gr-dos/patch16](https://github.com/gr-dos/patch16), GNU patch 2.2, linked with libc16 (MIT); [gr-dos/gzip16](https://github.com/gr-dos/gzip16), GNU gzip 1.2.4's own 1993 MS-DOS program, unchanged, linked with nothing of ours (issue #103); and the game [gr-dos/sopwith16](https://github.com/gr-dos/sopwith16), linked with libc16 |
 | `GPL-1.0-or-later` | `GPL-1.0` | [gr-dos/perl16](https://github.com/gr-dos/perl16), whose Perl 3.044 is GPL version 1 or later |
 
 `dist16/config` lists them apart from the permissive licenses:
@@ -422,6 +424,17 @@ reason, if anything is missing, unverifiable or contradictory:
   banner (`WATCOM C/C++ Run Time`) fails: it must be linked only with
   libraries its manifest names. patch16 is linked with libc16, as
   GR-DOS's own C utilities are.
+
+**Games** ([games.md](games.md)) under a source license are under the
+same rules, from the same `dist16.source`, but that a game which breaks
+one stops `resolve`, being named in the config, rather than being left
+out. Every `.EXE` and `.COM` of the package is searched for Open Watcom's
+runtime. The manifest may have no `notice` line: a game's notices are
+files of its package, named by `game-notice`. The lock has the source on a
+`game-source` line, and each library's on a `game-depend` line, with the
+fields of `source` and `depend`. Below, a game's NAME is that of its
+directory in `GAMES` (`SOURCE/SOPWITH/`), which may not be a sourced
+program's or language's too.
 
 ### Where the source goes
 
@@ -683,7 +696,7 @@ downloads and raw files. It needs no network. It covers:
   Unix line ends, an archive that is not a ZIP, a checksum file that does
   not match or is another file's, no checksum or archive asset, a
   `license-file=` that is not the repository's license, a missing notice,
-  a license that is not permissive, no such release, no interpreter or
+  a license the config does not allow, no such release, no interpreter or
   one too old, two games with one directory, and a launcher with the name
   of GR-DOS's or a program's. `check-dist` refuses an extra, changed or
   missing file in `GAMES`, a README without the notices and a CF install
@@ -696,6 +709,14 @@ downloads and raw files. It needs no network. It covers:
   is not among its `game-notice` lines among them. `test-deploy-cf`'s
   `failures` run checks that deploy-cf and run-dosbox refuse a malformed
   `games.txt`.
+- **A game under a source license:** a GPL game resolved, locked, fetched
+  (offline too) with its source and its library's in `SOURCE`, named in
+  `SOURCES.TXT` and `README.txt` with the license texts, and checked by
+  `check-dist`; and refused with no `dist16.source`, one that is stale,
+  says another license or has a `notice`, no source asset, or Open
+  Watcom's runtime in it, a source directory that is also a program's,
+  and a lock without its source, or with it out of place, twice,
+  malformed, or under a permissive license.
 - **Language packages (issue #140):** a language named in the config,
   under the GPL by a license-override, with its source, resolved, locked,
   in no program list, fetched (offline too) into `LANG` with its

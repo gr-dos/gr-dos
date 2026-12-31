@@ -312,8 +312,8 @@ above. A license that requires the program's source, the GNU GPL version
 2 or later or version 1 or later, is met as "Corresponding source" above
 says, and the program's own license text is kept as its project gives it.
 The games in GAMES and the languages in LANG are each under their own
-licenses and notices, which their packages keep beside them; a
-language's source, under the GNU GPL, is in SOURCE as "Corresponding
+licenses and notices, which their packages keep beside them; a game's
+or language's source, under the GNU GPL, is in SOURCE as "Corresponding
 source" above says. The licenses follow: GR-DOS's, the MS-DOS 4.00
 source's, each GitHub project's, with any further notice and the license
 of any library linked into it, each game's licenses and notices, each

@@ -225,9 +225,9 @@ sub dist16_programs () {
 }
 
 # The programs dist16/lock has under a source license (issue #56): those
-# with a source line.
+# with a source line, and the games with a game-source line.
 sub dist16_sourced () {
-  return map { (split ' ')[1] } grep { /^source / } split /\n/, slurp("$root/dist16/lock");
+  return map { (split ' ')[1] } grep { /^(game-)?source / } split /\n/, slurp("$root/dist16/lock");
 }
 
 # C:\DOS\SOURCES.TXT: with a program under a source license, it must be
@@ -384,6 +384,9 @@ my @lang_expect = ('^LANG-T1$', '^Bad command or file name$', '\bThis is perl, v
 # Their messages go to standard error, which DOS cannot redirect, but for
 # the unusable GRSAVE's, which ROGUE.EXE run by its path writes to AUX.
 # ROGUE -s runs from D:\MOVED too, its scores still in D:\SAVES\ROGUE16.
+# Sopwith's launcher runs with CALL as SOPWITH -?, which shows the options
+# and gives exactly 1, from both, each after a ROGUE -s that gave 0; its
+# text goes to the screen by the BIOS, and not to AUX.
 my %game_input = (
   'Z1.IN' => ['open mailbox', 'take leaflet', 'save', '', 'quit', 'y'],
   'Z2.IN' => ['save', '', 'quit', 'y'],
@@ -411,13 +414,15 @@ sub rogue_expect ($dir, @runs) {
   }
   return @expect;
 }
+my @sopwith_bat = ('CALL SOPWITH -?', 'IF NOT ERRORLEVEL 2 IF ERRORLEVEL 1 ECHO SOPWITH-level 1 -?>AUX', 'CD>AUX');
+sub sopwith_expect ($dir) { ('^SOPWITH-level 1 -\\?$', "^\Q$dir\E\$") }
 my @game_bat = ('SET>AUX', 'C:', 'CD \GAMES', 'IF EXIST D:\SAVES\ZORK123\ZORK1.SAV GOTO RESTORE',
   "$shell ZORK1 <D:\\Z1.IN >AUX", 'CD>AUX', "$shell ZORK3 <D:\\Z3.IN >AUX", 'CD>AUX',
-  rogue_runs('-s' => 0, '--presentation=unix -s' => 0, '--presentation=bad' => 1, 'NOSUCH.SAV' => 1),
+  rogue_runs('-s' => 0), @sopwith_bat, rogue_runs('--presentation=unix -s' => 0, '--presentation=bad' => 1, 'NOSUCH.SAV' => 1),
   'SET GRSAVE=Q:\SAVES', rogue_runs('' => 1), 'ROGUE16\ROGUE.EXE >AUX', rogue_level(1, 'ROGUE.EXE'),
   'SET GRSAVE=D:\SAVES', 'CD>AUX',
   'MD D:\MOVED', 'XCOPY C:\GAMES D:\MOVED /S >AUX', 'D:', 'CD \MOVED', "$shell ZORK2 <D:\\Z2.IN >AUX", 'CD>AUX',
-  rogue_runs('-s' => 0),
+  rogue_runs('-s' => 0), @sopwith_bat,
   'CD \\', 'C:', 'GOTO GAMESEND',
   ':RESTORE', "$shell ZORK1 <D:\\R1.IN >AUX", 'CD>AUX', "$shell ZORK2 <D:\\R2.IN >AUX", 'CD>AUX',
   ':GAMESEND', 'CD \\');
@@ -431,12 +436,12 @@ my %game_expect = (
   save => [ $dir_re->('GRSAVE=D:\SAVES'),
     game_opens(1), '^West of House$', '^>take leaflet$', '^Taken\.$', game_file('Save', 1), '^Ok\.$', $dir_re->('C:\GAMES'),
     game_opens(3), '^Endless Stair$', game_file('Save', 3), '^Ok\.$', $dir_re->('C:\GAMES'),
-    rogue_expect('C:\GAMES', '-s' => 0, '--presentation=unix -s' => 0, '--presentation=bad' => 1, 'NOSUCH.SAV' => 1, '' => 1),
+    rogue_expect('C:\GAMES', '-s' => 0), sopwith_expect('C:\GAMES'), rogue_expect('C:\GAMES', '--presentation=unix -s' => 0, '--presentation=bad' => 1, 'NOSUCH.SAV' => 1, '' => 1),
     '^rogue: cannot write in Q:\\\\SAVES\\\\ROGUE16: ', '^rogue: GRSAVE=Q:\\\\SAVES: its directory cannot be used$',
     '^Set GRSAVE to a directory that can be written, or clear it \\(SET GRSAVE=\\)\\.$', '^ROGUE-level 1 ROGUE\\.EXE$',
     $dir_re->('C:\GAMES'),
-    '^ +16 File\(s\) copied$', game_opens(2), game_file('Save', 2), '^Ok\.$', $dir_re->('D:\MOVED'),
-    rogue_expect('D:\MOVED', '-s' => 0),
+    '^ +21 File\(s\) copied$', game_opens(2), game_file('Save', 2), '^Ok\.$', $dir_re->('D:\MOVED'),
+    rogue_expect('D:\MOVED', '-s' => 0), sopwith_expect('D:\MOVED'),
     'count 0 ^\[Save failed' ],
   restore => [ $dir_re->('GRSAVE=D:\SAVES'),
     game_opens(1), game_file('Restore', 1), '^Ok\.$', '^>inventory$', '^  A leaflet$', $dir_re->('C:\GAMES'),
@@ -617,6 +622,7 @@ sub test_size ($size, $out) {
     . ' --presentation=unix -s, and exactly 1 for a bad option, a missing save and an unusable GRSAVE, each in'
     . ' C:\GAMES after; ROGUE.EXE says why it cannot use GRSAVE');
   ok($rc == 0, 'ROGUE -s from the moved games root, D:\MOVED, gives errorlevel 0 and leaves the directory D:\MOVED');
+  ok($rc == 0, 'SOPWITH -?, run with CALL, gives errorlevel exactly 1 from C:\GAMES and from D:\MOVED, and leaves the directory as it was');
   ok(defined mread($img, $r->{logical}[0][1], 'SAVES/ROGUE16/ROGUE.SCR', $out),
     'Rogue keeps its scores in GRSAVE\'s D:\SAVES\ROGUE16\ROGUE.SCR');
   ok(!defined mread($img, $r->{sys_start}, 'GAMES/ROGUE16/ROGUE.SCR', $out), '... and not in C:\GAMES\ROGUE16');

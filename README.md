@@ -23,7 +23,8 @@ carry the DOS programs of the [gr-dos](https://github.com/gr-dos) organization's
 and disk imaging. They are found on GitHub
 and pinned in `dist16/lock` ([`docs/dist16.md`](docs/dist16.md)), and games in
 `GAMES`, `C:\GAMES` on a CF install: Infocom's original Zork I, II and III,
-played with z16, and Rogue 5.4.4 from rogue16, saving to `D:\SAVES`
+played with z16, and Rogue 5.4.4 from rogue16, saving to `D:\SAVES`, and
+Sopwith from sopwith16
 ([`docs/games.md`](docs/games.md)), and
 programming languages in `LANG`, `C:\LANG` on a CF install, each put on
 the `PATH` only when its script is run: Perl 3.044 from perl16, with
@@ -225,12 +226,14 @@ gr-dos-VERSION/
 │   ├── SOURCES.TXT   only with a *16 program under the GPL or another
 │   │                 source license: where its source is, and its license
 │   └── AUTOEXEC.BAT
-├── SOURCE/           only then: each such program's or language's source archives
+├── SOURCE/           only then: each such program's, game's or language's source archives
 ├── GAMES/            the game packages dist16/lock pins (docs/games.md):
 │   ├── ZORK1.BAT, ZORK2.BAT, ZORK3.BAT   launchers
 │   ├── ZORK123/      the Zork story files, with their licenses and provenance
 │   ├── ROGUE.BAT     launcher
-│   └── ROGUE16/      ROGUE.EXE, its manual, README and licenses
+│   ├── ROGUE16/      ROGUE.EXE, its manual, README and licenses
+│   ├── SOPWITH.BAT   launcher
+│   └── SOPWITH/      SOPWITH.EXE, its README and licenses
 ├── LANG/             the languages dist16/lock pins (docs/lang.md):
 │   ├── PERL16.BAT    puts LANG\PERL16 on the PATH, when run
 │   ├── PERL16/       PERL.EXE, its LIB, and their licenses
@@ -334,7 +337,9 @@ PATCH.EXE ([patch16](https://github.com/gr-dos/patch16)) and GZIP.EXE
 ([gzip16](https://github.com/gr-dos/gzip16), GNU gzip 1.2.4's own MS-DOS
 program, issue #103) are under the GPL
 version 2 or later, and a `*16` program may also be under version 1 or
-later (perl16's Perl 3); such a program ships with its exact
+later (perl16's Perl 3). So is the game Sopwith, SOPWITH.EXE
+([sopwith16](https://github.com/gr-dos/sopwith16)), in `GAMES\SOPWITH`,
+under version 2 or later. Such a program ships with its exact
 corresponding source
 ([`docs/dist16.md`](docs/dist16.md#source-licenses), issue #56). GR-DOS is
 an aggregation of separately licensed programs: including one under the
