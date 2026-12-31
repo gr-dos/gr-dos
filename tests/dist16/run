@@ -1882,7 +1882,7 @@ file gr-dos/sopwith16 }m, 'and locks its exact license, then its source and its 
   ($rc, $o) = $make->('dist16-check');
   ok(scalar($rc != 0 && $o =~ m{^\+ game gr-dos/foogame v0\.01 }m), 'make dist16-check shows a game new in the config') or diag($o);
   ok($lock->() eq $old, 'make dist16-check does not change the lock');
-  for my $goals ([], ['all'], [$stamp], ['test'], ['dist'], ['dist16-resolve', 'all'], ['dist16-check', $stamp]) {
+  for my $goals ([], ['all'], [$stamp], ['test'], ['dist'], ['dist16-check', $stamp]) {
     ($rc, $o) = $make->('-n', @$goals);
     ok(scalar($rc != 0 && $o =~ /has the game gr-dos\/foogame, but the lock does not/ && $o =~ /dist16\/lock has no TICO\.EXE/),
       "make @{[ join(' ', @$goals) || '(no goal)' ]} refuses a lock without the config's game") or diag($o);
@@ -1899,8 +1899,8 @@ file gr-dos/sopwith16 }m, 'and locks its exact license, then its source and its 
   ($rc, $o) = $make->('dist16-resolve');
   my $new = $lock->();
   ok(scalar($rc == 0 && $new =~ m{^game gr-dos/foogame v0\.01 }m), 'make dist16-resolve adds the game to the lock') or diag($o);
-  ($rc, $o) = $make->('dist16-resolve', 'dist16-check');
-  ok(scalar($rc == 0 && $o =~ /is up to date/ && $lock->() eq $new), 'make dist16-resolve dist16-check: the same lock, up to date') or diag($o);
+  ($rc, $o) = $make->('dist16-check');
+  ok(scalar($rc == 0 && $o =~ /is up to date/ && $lock->() eq $new), 'make dist16-check: the new lock is up to date') or diag($o);
   ($rc, $o) = $make->($stamp);
   ok(scalar($rc == 0 && -f "$tree/build/linux/dist16/GAMES/FOO/FOO.EXE"), 'make then fetches the game') or diag($o);
 
@@ -1913,6 +1913,28 @@ file gr-dos/sopwith16 }m, 'and locks its exact license, then its source and its 
   ok(scalar($rc != 0 && $o =~ /dist16\/lock has no TICO\.EXE/), 'make refuses a malformed lock') or diag($o);
   ($rc, $o) = $make->('dist16-resolve');
   ok(scalar($rc == 0 && $lock->() eq $old), 'make dist16-resolve replaces a malformed lock') or diag($o);
+
+  # dist16-resolve must be the only goal, with a valid lock too: here
+  # GitHub no longer has crcsum16, so it would change the lock after make
+  # read the programs from it.
+  my $list = "$dir/api/users/gr-dos/repos\@per_page=100&page=1";
+  spew($list, $json->encode([ grep { $_->{name} ne 'crcsum16' } $json->decode(slurp($list))->@* ]));
+  for my $state (['a valid lock', $config], ['a stale lock', $config . $game]) {
+    spew("$tree/dist16/config", $state->[1]);
+    for my $goals (['dist16-resolve', $stamp], [$stamp, 'dist16-resolve'], ['dist16-resolve', 'all'], ['dist16-resolve', 'dist'],
+      ['dist16-resolve', 'test'], ['-j2', 'dist16-resolve', 'dist16-check'], ['-j2', 'dist16-check', 'dist16-resolve']) {
+      # -n for the goals that would build GR-DOS, if they were not refused.
+      ($rc, $o) = $make->((grep { /^(all|dist|test)$/ } @$goals) ? '-n' : (), @$goals);
+      ok(scalar($rc != 0 && $o =~ /dist16-resolve rewrites dist16\/lock: run it alone, without / && $lock->() eq $old),
+        "make @$goals is refused, with $state->[0], and does not change it") or diag($o);
+    }
+  }
+  spew("$tree/dist16/config", $config);
+  ($rc, $o) = $make->('dist16-check', $stamp);
+  ok(scalar($rc != 0 && $o =~ m{^- program gr-dos/crcsum16 }m && $lock->() eq $old),
+    'make dist16-check with another goal and a valid lock runs, and shows the program GitHub lost') or diag($o);
+  ($rc, $o) = $make->('dist16-resolve');
+  ok(scalar($rc == 0 && $lock->() ne $old && $lock->() !~ /crcsum16/), 'make dist16-resolve alone then drops it') or diag($o);
 }
 
 say "1..$tests";

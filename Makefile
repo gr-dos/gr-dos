@@ -236,10 +236,17 @@ TESTS   := $(BUILD)/tests
 # scripts/dist16 list refuses a lock that does not match dist16/config, so
 # it is not run when dist16-resolve and dist16-check, which are for such a
 # lock, are the only goals (issue #155). With any other goal, or none, the
-# lock must be valid.
+# lock must be valid. dist16-resolve must be the only goal: it rewrites the
+# lock, which the file lists here, and so what other goals build, were read
+# from before it ran; and dist16-check could run beside it (make -j).
 DIST16       := $(BUILD)/dist16
 TICO         := $(DIST16)/TICO.EXE
 DIST16_LOCK_GOALS := dist16-resolve dist16-check
+ifneq ($(filter dist16-resolve,$(MAKECMDGOALS)),)
+ifneq ($(filter-out dist16-resolve,$(MAKECMDGOALS)),)
+$(error dist16-resolve rewrites dist16/lock: run it alone, without $(filter-out dist16-resolve,$(MAKECMDGOALS)))
+endif
+endif
 ifneq ($(if $(MAKECMDGOALS),$(filter-out $(DIST16_LOCK_GOALS),$(MAKECMDGOALS)),all),)
 DIST16_FILES := $(addprefix $(DIST16)/,$(shell scripts/dist16 list))
 $(if $(filter $(TICO),$(DIST16_FILES)),,$(error dist16/lock has no TICO.EXE))

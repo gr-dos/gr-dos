@@ -21,8 +21,10 @@ release.
 
 `make dist16-resolve` and `make dist16-check` work when `dist16/config` has
 changed since the lock was written. Every other target refuses a lock that
-does not match the config, as does `make dist16-resolve` given together
-with another target: run it on its own first.
+does not match the config. `make dist16-resolve` must be run on its own:
+it rewrites the lock that the other targets have already read, so make
+refuses it together with any of them, `dist16-check` included, whether or
+not the lock is valid.
 
 ## What is shipped
 
