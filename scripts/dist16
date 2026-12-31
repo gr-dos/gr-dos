@@ -527,6 +527,8 @@ sub read_config ($path) {
       die $usage unless defined $g{asset};
       die "$where: $repo: license-file= is required: the package's copy of its repository's license, installed with it\n"
         unless defined $g{license_file};
+      die "$where: $repo: license-file= $g{license_file} is not in a directory of the package, the game's own\n"
+        unless $g{license_file} =~ m{/};
       die "$where: checksum= names the archive asset=\n" if ($g{checksum} // '') eq $g{asset};
       $c{game}{lc $repo} = \%g;
     } elsif($cmd eq 'game-notice') {
@@ -1982,6 +1984,35 @@ sub sourced ($programs) { grep { $_->{source} } @$programs }
 
 sub release_url ($repo, $tag, $asset) { "$opt{github}/$repo/releases/download/$tag/$asset" }
 
+# Why the lock's lines for X, a program or game under a source license, are
+# not what the dist16.source in its source archive, PATH, says, or undef:
+# its license, source, build file and libraries, each once, and a
+# program's notices. PATH is verified, by the SHA-256 the lock pins, and
+# resolve took it only with the commit's own dist16.source, so this needs
+# no network. Without it, a library's line could be lost from the lock,
+# and its source from the distribution, unnoticed.
+sub manifest_problem ($x, $path) {
+  my $s = $x->{source};
+  my $what = "$x->{repo} $x->{tag}: the source $s->{asset}";
+  my $files = archive($s->{asset}, slurp($path));
+  return "$what: $files" unless ref $files;
+  my $top = top($files, $MANIFEST) // return "$what has no $MANIFEST (or more than one)";
+  my $m = read_manifest($files->{"$top$MANIFEST"});
+  return "$what: $MANIFEST: $m" unless ref $m;
+  my %says = (license => [ $m->{license} ], source => [ $m->{source} ], build => [ $m->{build} ],
+    depends => [ map { join ' ', @$_ } $m->{depends}->@* ]);
+  my %has = (license => [ $x->{spdx} ], source => [ $s->{asset} ], build => [ $s->{build} ],
+    depends => [ map { join ' ', $_->@{qw( dep tag asset )} } $x->{depends}->@* ]);
+  # A game's notices are its game-notices, and its manifest has none.
+  $says{notice} = $m->{notice};
+  $has{notice} = ($x->{kind} // '') eq 'game' ? [] : [ map { $_->{path} } $x->{notices}->@* ];
+  for my $k (qw( license source build notice depends )) {
+    my($says, $has) = map { join(', ', sort @$_) || 'none' } $says{$k}, $has{$k};
+    return "$what: its $MANIFEST has $k $says, but dist16/lock has $has (run make dist16-resolve)" if $says ne $has;
+  }
+  return undef;
+}
+
 # The source of X, a program or game under a source license, and of its
 # libraries, into DEST/source/DIR, and the libraries' licenses, into
 # DEST/licenses/NAME.dependN.txt.
@@ -1991,6 +2022,8 @@ sub fetch_source ($dest, $x, $dir, $name) {
   make_path($sdir);
   my $src = cached(release_url($x->{repo}, $x->{tag}, $s->{asset}), "$opt{cache}/$x->{repo}/$x->{tag}/$s->{asset}", $s->{sha256},
     "$x->{repo} $x->{tag} $s->{asset}");
+  my $problem = manifest_problem($x, $src);
+  die "$problem\n" if $problem;
   copy($src, "$sdir/$s->{asset}") or die "$sdir/$s->{asset}: $!\n";
   my $k = 0;
   for my $d ($x->{depends}->@*) {
@@ -2193,6 +2226,12 @@ sub dos_stamp ($date, $time) {
 # Where fetch stages a game's repository license, in DEST/licenses.
 sub game_license ($g) { 'game-' . ($g->{repo} =~ tr{/}{-}r) . '.txt' }
 
+# Where a game's source is, in README.txt's section on the games.
+sub game_source_text ($g) {
+  return "  source    https://github.com/$g->{repo}/releases/download/$g->{tag}/$g->{source}{asset},\n"
+    . "            in SOURCE\\" . game_dir($g) . " (BIN\\$SOURCES)\n";
+}
+
 # Each game's license under a source license, and its libraries', for
 # SOURCES.TXT, from a fetch's DEST.
 sub game_license_text ($dest, @games) {
@@ -2240,10 +2279,24 @@ sub license_text ($dest, @programs) {
   return $out;
 }
 
-# The libraries linked into X, a program or game, and their source, in DIR.
-sub linked_text ($dir, $x) {
-  my $out = '';
-  for my $d ($x->{depends}->@*) {
+# The block of X, a program, game or language package under a source
+# license, in sources_text, under its NAME: its release, its source and its
+# libraries', in SOURCE\DIR of the ZIP, and WHERE a package unpacks. It is
+# also what check-dist requires, whole, in SOURCES.TXT and README.txt.
+sub source_block ($x, $name, $dir, $where = undef) {
+  my $s = $x->{source};
+  my $url = "https://github.com/$x->{repo}/releases/download/$x->{tag}";
+  $dir = "SOURCE\\$dir\\";
+  my $out = "$name: $x->{repo} $x->{tag}, $x->{spdx}\n";
+  $out .= "  commit    $x->{commit}\n";
+  $out .= '  ' . (defined $where ? 'package' : 'program') . "   $url/$x->{asset}\n";
+  $out .= "            SHA-256 $x->{sha256}" . (defined $where ? ", in $where (C:\\$where)" : '') . "\n";
+  $out .= "  source    $url/$s->{asset}\n";
+  $out .= "            SHA-256 $s->{sha256}, $s->{size} bytes\n";
+  $out .= "            in the ZIP: $dir$s->{asset}\n";
+  $out .= "  build     $s->{build}, in the source archive\n";
+  $out .= "  license   $x->{license} in the source archive, and at the end of this file\n";
+  for my $d (($x->{depends} // [])->@*) {
     $out .= "  linked    with $d->{dep} $d->{tag} (commit $d->{commit}), $d->{spdx}\n";
     $out .= "  source    https://github.com/$d->{dep}/releases/download/$d->{tag}/$d->{asset}\n";
     $out .= "            SHA-256 $d->{sha256}, $d->{size} bytes\n";
@@ -2277,49 +2330,9 @@ C:\DOS\SOURCES.TXT, and a star16 disk in SOURCES.TXT, but not the
 archives: get them from the ZIP of the same GR-DOS release, or from GitHub
 at the addresses below, and check them with sha256sum.
 END
-  for my $p (@$programs) {
-    my $s = $p->{source};
-    my $dir = 'SOURCE\\' . base($p->{name}) . '\\';
-    $out .= "\n$p->{name}: $p->{repo} $p->{tag}, $p->{spdx}\n";
-    $out .= "  commit    $p->{commit}\n";
-    $out .= "  program   https://github.com/$p->{repo}/releases/download/$p->{tag}/$p->{asset}\n";
-    $out .= "            SHA-256 $p->{sha256}\n";
-    $out .= "  source    https://github.com/$p->{repo}/releases/download/$p->{tag}/$s->{asset}\n";
-    $out .= "            SHA-256 $s->{sha256}, $s->{size} bytes\n";
-    $out .= "            in the ZIP: $dir$s->{asset}\n";
-    $out .= "  build     $s->{build}, in the source archive\n";
-    $out .= "  license   $p->{license} in the source archive, and at the end of this file\n";
-    $out .= linked_text($dir, $p);
-  }
-  for my $g (@$games) {
-    my $s = $g->{source};
-    my $dir = 'SOURCE\\' . game_dir($g) . '\\';
-    my $url = "https://github.com/$g->{repo}/releases/download/$g->{tag}";
-    my $where = "$GAMES\\" . game_dir($g);
-    $out .= "\n$where: $g->{repo} $g->{tag}, $g->{spdx}\n";
-    $out .= "  commit    $g->{commit}\n";
-    $out .= "  package   $url/$g->{asset}\n";
-    $out .= "            SHA-256 $g->{sha256}, in $where (C:\\$where)\n";
-    $out .= "  source    $url/$s->{asset}\n";
-    $out .= "            SHA-256 $s->{sha256}, $s->{size} bytes\n";
-    $out .= "            in the ZIP: $dir$s->{asset}\n";
-    $out .= "  build     $s->{build}, in the source archive\n";
-    $out .= "  license   $g->{license} in the source archive, and at the end of this file\n";
-    $out .= linked_text($dir, $g);
-  }
-  for my $l (@$langs) {
-    my $s = $l->{source};
-    my $url = "https://github.com/$l->{repo}/releases/download/$l->{tag}";
-    $out .= "\n$l->{dir}: $l->{repo} $l->{tag}, $l->{spdx}\n";
-    $out .= "  commit    $l->{commit}\n";
-    $out .= "  package   $url/$l->{asset}\n";
-    $out .= "            SHA-256 $l->{sha256}, in $LANGS\\$l->{dir} (C:\\$LANGS\\$l->{dir})\n";
-    $out .= "  source    $url/$s->{asset}\n";
-    $out .= "            SHA-256 $s->{sha256}, $s->{size} bytes\n";
-    $out .= "            in the ZIP: SOURCE\\$l->{dir}\\$s->{asset}\n";
-    $out .= "  build     $s->{build}, in the source archive\n";
-    $out .= "  license   $l->{license} in the source archive, and at the end of this file\n";
-  }
+  $out .= "\n" . source_block($_, $_->{name}, base($_->{name})) for @$programs;
+  $out .= "\n" . source_block($_, "$GAMES\\" . game_dir($_), game_dir($_), "$GAMES\\" . game_dir($_)) for @$games;
+  $out .= "\n" . source_block($_, $_->{dir}, $_->{dir}, "$LANGS\\$_->{dir}") for @$langs;
   return "$out\n";
 }
 
@@ -2445,8 +2458,7 @@ END
     $out .= "  commit    $g->{commit}\n";
     $out .= "  archive   https://github.com/$g->{repo}/releases/download/$g->{tag}/$g->{asset}\n";
     $out .= "            SHA-256 $g->{sha256}, $g->{size} bytes\n";
-    $out .= "  source    https://github.com/$g->{repo}/releases/download/$g->{tag}/$g->{source}{asset},\n"
-      . "            in SOURCE\\" . game_dir($g) . " (BIN\\$SOURCES)\n" if $g->{source};
+    $out .= game_source_text($g) if $g->{source};
     for my $r ($g->{requires}->@*) {
       my $p = $prog{lc $r->{repo}};
       $out .= "  needs     " . ($p ? "BIN\\$p->{name}, " : '') . "$r->{repo} $r->{tag} or later" . ($p ? " (BIN has $p->{tag})" : '') . "\n";
@@ -2490,15 +2502,20 @@ sub cmd_check_dist ($dir, $dest) {
   } else {
     push @problems, "$bin/$SOURCES is missing" unless -f "$bin/$SOURCES";
     my %want;
+    # The lock's libraries are all those each source's manifest names. If
+    # not, the rest, which is by the lock, says nothing.
+    for my $x ((map { [ $_, base($_->{name}) ] } @s), map { [ $_, game_dir($_) ] } @sg) {
+      my($p, $d) = @$x;
+      my $src = "$dest/source/$d/$p->{source}{asset}";
+      my $problem = $sha->($src) eq $p->{source}{sha256} ? manifest_problem($p, $src) : "$src is not the source dist16/lock pins";
+      die "$problem\n" if $problem;
+    }
     for my $p (@s) {
       push @problems, "$bin/$p->{name} is not the program dist16/lock pins" unless $sha->("$bin/$p->{name}") eq $p->{sha256};
       for my $x ($p->{source}, $p->{depends}->@*) {
         my $path = "SOURCE/" . base($p->{name}) . "/$x->{asset}";
         $want{$path} = 1;
         push @problems, "$dir/$path is not the source dist16/lock pins" if !$cf && $sha->("$dir/$path") ne $x->{sha256};
-        for my $t (@texts) {
-          push @problems, "the source text does not give $x->{asset}'s SHA-256" unless index($t, $x->{sha256}) >= 0;
-        }
       }
       # The license texts, as fetched, in full.
       my @lic = map { $norm->(slurp($_)) =~ s/\n*\z//r }
@@ -2508,6 +2525,8 @@ sub cmd_check_dist ($dir, $dest) {
         for my $l (@lic) {
           push @problems, "a license text of $p->{name} is not in full in the source text" unless index($t, $l) >= 0;
         }
+        push @problems, "the source text does not have the source of $p->{name} as dist16/lock pins it"
+          unless index($t, "\n" . source_block($p, $p->{name}, base($p->{name})) . "\n") >= 0;
         push @problems, "the source text does not name $p->{name}" unless $t =~ /^\Q$p->{name}: $p->{repo} $p->{tag}, $p->{spdx}\E$/m;
         push @problems, "the license text of $p->{name} ($p->{spdx}) is missing"
           unless $t =~ /^\Q$p->{name}: $p->{repo} $p->{tag} (commit $p->{commit}), $p->{spdx}\E$/m;
@@ -2522,12 +2541,11 @@ sub cmd_check_dist ($dir, $dest) {
         my $path = 'SOURCE/' . game_dir($g) . "/$x->{asset}";
         $want{$path} = 1;
         push @problems, "$dir/$path is not the source dist16/lock pins" if !$cf && $sha->("$dir/$path") ne $x->{sha256};
-        for my $t (@texts) {
-          push @problems, "the source text does not give $x->{asset}'s SHA-256" unless index($t, $x->{sha256}) >= 0;
-        }
       }
       my $lic = $norm->(slurp("$dest/licenses/" . game_license($g))) =~ s/\n*\z//r;
       for my $t (@texts) {
+        push @problems, "the source text does not have the source of $what as dist16/lock pins it"
+          unless index($t, "\n" . source_block($g, $what, game_dir($g), $what) . "\n") >= 0;
         push @problems, "the source text does not name $what" unless $t =~ /^\Q$what: $g->{repo} $g->{tag}, $g->{spdx}\E$/m;
         push @problems, "the license of $what ($g->{spdx}) is not in full in the source text" unless index($t, $lic) >= 0;
       }
@@ -2544,7 +2562,8 @@ sub cmd_check_dist ($dir, $dest) {
       push @problems, "$dir/$path is not the source dist16/lock pins" if !$cf && $sha->("$dir/$path") ne $x->{sha256};
       my $lic = $norm->(slurp("$dest/licenses/" . lang_license($l))) =~ s/\n*\z//r;
       for my $t (@texts) {
-        push @problems, "the source text does not give $x->{asset}'s SHA-256" unless index($t, $x->{sha256}) >= 0;
+        push @problems, "the source text does not have the source of $LANGS\\$l->{dir} as dist16/lock pins it"
+          unless index($t, "\n" . source_block($l, $l->{dir}, $l->{dir}, "$LANGS\\$l->{dir}") . "\n") >= 0;
         push @problems, "the source text does not name $LANGS\\$l->{dir}" unless $t =~ /^\Q$l->{dir}: $l->{repo} $l->{tag}, $l->{spdx}\E$/m;
         push @problems, "the license of $LANGS\\$l->{dir} ($l->{spdx}) is not in full in the source text" unless index($t, $lic) >= 0;
       }
@@ -2584,6 +2603,8 @@ sub cmd_check_dist ($dir, $dest) {
       for my $g (@$games) {
         push @problems, "README.txt does not name the game $g->{repo} $g->{tag}"
           unless $readme =~ /^\Q$g->{repo} $g->{tag}, $g->{spdx}\E$/m;
+        push @problems, "README.txt's games do not say where the source of $g->{repo} $g->{tag} is"
+          if $g->{source} && index($readme, "\n" . game_source_text($g)) < 0;
         for my $x ($g->{notices}->@*) {
           my $t = $norm->(slurp("$dest/$GAMES/$x->{path}")) =~ s/\n*\z//r;
           push @problems, "README.txt does not have the notice " . dos_path($x->{path}) . " of $g->{repo} in full"

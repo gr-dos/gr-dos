@@ -722,6 +722,24 @@ sub prog ($name, %r) {
   ok($rc == 2 && $o =~ /a notice line out of place/, 'a notice before the source line is refused');
   spew("$dir/lock", $lock);
 
+  # And one that is not what the source's dist16.source says.
+  for my $k ([ 'its library', 'depend', qr{has depends gr-dos/libc16 v0\.07 libc16-0\.07-src\.zip, but dist16/lock has none} ],
+      [ 'its notice', 'notice', qr{has notice AUTHORS, but dist16/lock has none} ]) {
+    my($what, $kind, $re) = @$k;
+    my $cut = $lock =~ s/^$kind gr-dos\/gpl16 .*\n//mr;
+    ok($cut ne $lock, "(a lock without $what)");
+    spew("$dir/lock", $cut);
+    ($rc, $o) = dist16($dir, 'fetch', "$dir/destcut");
+    ok($rc == 2 && $o =~ $re, "fetch refuses a GPL program's lock without $what") or diag($o);
+    ($rc, $o) = dist16($dir, 'check-dist', $cf, "$dir/dest");
+    ok($rc == 2 && $o =~ $re, "and so does check-dist, without $what") or diag($o);
+  }
+  spew("$dir/lock", $lock);
+  $pack->();
+  spew("$zip/README.txt", slurp("$zip/README.txt") =~ s/^  source    \S+gpl-0\.01-src\.tar\.gz\r\n//mr);
+  ($rc, $o) = dist16($dir, 'check-dist', $zip, "$dir/dest");
+  ok($rc == 2 && $o =~ /does not have the source of GPL\.EXE as dist16\/lock pins it/, 'check-dist: README.txt without a program\'s source URL fails') or diag($o);
+
   # Offline from the cache, and a corrupt source archive refused.
   remove_tree("$dir/dl", "$dir/raw");
   ($rc) = dist16($dir, 'fetch', "$dir/dest2");
@@ -1296,6 +1314,8 @@ sub prog ($name, %r) {
     "game gr-dos/zork123 asset=z.zip frob=1\n" => qr{unknown game option frob=1},
     "game gr-dos/zork123 asset=z.zip requires=gr-dos/z16\n" => qr{requires= is OWNER/NAME\@TAG},
     "game gr-dos/zork123 asset=z.zip license-file=../LICENSE\n" => qr{\.\./LICENSE is not a DOS path in the package},
+    "game gr-dos/zork123 asset=z.zip license-file=Z.LIC\ngame-notice gr-dos/zork123 Z.LIC its license\n"
+      => qr{license-file= Z\.LIC is not in a directory of the package},
     "game gr-dos/zork123 asset=z.zip checksum=z.zip license-file=Z/Z.LIC\n" => qr{checksum= names the archive},
     "game gr-dos/zork123 asset=z.zip\n" => qr{gr-dos/zork123: license-file= is required},
     "game gr-dos/zork123 asset=z.zip license-file=Z/Z.LIC\ngame-notice gr-dos/zork123 Z/OTHER.TXT a notice\n"
@@ -1403,6 +1423,59 @@ file gr-dos/sopwith16 }m, 'and locks its exact license, then its source and its 
     ($rc, $o) = dist16($dir, 'check-dist', $zipd, "$dir/dest");
     ok($rc == 2 && $o =~ $broken{$what}[1], "check-dist refuses a ZIP $what") or diag($o);
   }
+
+  # Each line of the game's entry, changed or missing in either text, every
+  # hash still there.
+  my %lines = ('source URL' => qr{^  source    \S+/sopwith16-0\.02-src\.tar\.gz(?=\r)}m, 'source\'s place in the ZIP' => qr{^ +in the ZIP: SOURCE\\SOPWITH\\sopwith16\S+}m,
+    'library' => qr{^  linked    with gr-dos/libc16 .*?MIT}m, 'library\'s source URL' => qr{^  source    \S+/libc16-1\.00-src\.zip}m,
+    'library\'s place in the ZIP' => qr{^ +in the ZIP: SOURCE\\SOPWITH\\libc16\S+}m, 'build file' => qr{^  build     README\.md}m);
+  for my $what (sort keys %lines) {
+    for my $file ('README.txt', 'BIN/SOURCES.TXT') {
+      for my $how ([ 'a changed', sub ($l) { $l =~ s/.\z/X/r } ], [ 'no', sub ($l) { '' } ]) {
+        $pack->();
+        my $t = slurp("$zipd/$file");
+        my $new = $t =~ s/($lines{$what})/$how->[1]->($1)/er;
+        spew("$zipd/$file", $new);
+        ($rc, $o) = dist16($dir, 'check-dist', $zipd, "$dir/dest");
+        ok(scalar($new ne $t && index($new, $ssha) >= 0 && index($new, $lsha) >= 0 && $rc == 2
+          && $o =~ m{does not have the source of GAMES\\SOPWITH as dist16/lock pins it}), "check-dist refuses $how->[0] $what in $file") or diag($o);
+      }
+    }
+  }
+
+  $pack->("GR-DOS\n" . ($section =~ s/(sopwith16-0\.02-src\.tar)\.gz,/$1.xz,/r) . "$stext$notices");
+  ($rc, $o) = dist16($dir, 'check-dist', $zipd, "$dir/dest");
+  ok(scalar($rc == 2 && $o =~ m{README\.txt's games do not say where the source of gr-dos/sopwith16 v0\.02 is}), 'check-dist refuses another source URL in README.txt\'s section on the games') or diag($o);
+
+  # A lock that is not what the source's dist16.source says, well formed
+  # otherwise: fetch refuses it, from the cache alone, and so does
+  # check-dist, with the texts and SOURCE that lock would give.
+  my($dep) = $lock =~ /^(game-depend .*\n)/m;
+  my %unlike = (
+    'without its library' => [ $lock =~ s/^game-depend .*\n//mr, qr{has depends gr-dos/libc16 v1\.00 libc16-1\.00-src\.zip, but dist16/lock has none} ],
+    'with a library more' => [ $lock =~ s/^game-depend .*\n/$dep . ($dep =~ s{libc16-1\.00}{more-1.00}r)/mer, qr{but dist16/lock has gr-dos/libc16 v1\.00 libc16-1\.00-src\.zip, gr-dos/libc16 v1\.00 more-1\.00} ],
+    'with its library at another release' => [ $lock =~ s/^(game-depend \S+ \S+) v1\.00/$1 v1.01/mr, qr{but dist16/lock has gr-dos/libc16 v1\.01} ],
+    'with another library' => [ $lock =~ s/^(game-depend \S+) gr-dos\/libc16/$1 gr-dos\/libd16/mr, qr{but dist16/lock has gr-dos/libd16} ],
+    'with another build file' => [ $lock =~ s/^(game-source .*) README\.md$/$1 LICENSE/mr, qr{has build README\.md, but dist16/lock has LICENSE} ],
+    'with another license' => [ $lock =~ s/ GPL-2\.0-or-later LICENSE / GPL-1.0-or-later LICENSE /r, qr{has license GPL-2\.0-or-later, but dist16/lock has GPL-1\.0-or-later} ],
+  );
+  spew("$dir/config", $config . "source-license GPL-1.0-or-later\n");
+  for my $what (sort keys %unlike) {
+    my($l, $re) = $unlike{$what}->@*;
+    spew("$dir/lock", $l);
+    ($rc, $o) = dist16($dir, 'fetch', "$dir/dest3");
+    ok(!!($l ne $lock && $rc == 2 && $o =~ $re), "offline, fetch refuses a GPL game's lock $what") or diag($o);
+    my(undef, $st) = dist16($dir, 'sources');
+    $pack->("GR-DOS\n$section$st$notices");
+    unlink "$zipd/SOURCE/SOPWITH/libc16-1.00-src.zip" if $l !~ /^game-depend/m;
+    ($rc, $o) = dist16($dir, 'check-dist', $zipd, "$dir/dest");
+    ok(!!($rc == 2 && $o =~ $re), "and check-dist refuses a lock $what") or diag($o);
+  }
+  spew("$dir/lock", $lock =~ s/^game-depend .*\n/$&$&/mr);
+  ($rc, $o) = dist16($dir, 'fetch', "$dir/dest3");
+  ok($rc == 2 && $o =~ /has two sources named libc16-1\.00-src\.zip/, 'and a library twice') or diag($o);
+  spew("$dir/lock", $lock);
+  spew("$dir/config", $config);
 
   # The lock.
   my($gs) = $lock =~ /^(game-source .*\n)/m;

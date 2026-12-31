@@ -458,9 +458,14 @@ program's or language's too.
   source license; no program may be named `SOURCES`.
 
 `make dist` runs `scripts/dist16 check-dist` on the ZIP's tree, and `make`
-on the CF files: each program under a source license must be there with
+on the CF files. `fetch` and `check-dist` also read the `dist16.source`
+in each pinned source archive, offline: the lock must have its license,
+source, build file, notices and libraries, none missing, added or twice,
+so a lock that lost a `depend` line does not ship without that library's
+source. Each program under a source license must be there with
 every archive the lock pins, and its license texts in full, in
-`README.txt` and `SOURCES.TXT`, and nothing else in `SOURCE`. The CF
+`README.txt` and `SOURCES.TXT`, each with its whole *Corresponding
+source* entry as the lock gives it, and nothing else in `SOURCE`. The CF
 tests (`make test-deploy-cf`) check that `C:\DOS\SOURCES.TXT` is
 installed unchanged, or absent when there is no such program.
 
@@ -716,7 +721,11 @@ downloads and raw files. It needs no network. It covers:
   says another license or has a `notice`, no source asset, or Open
   Watcom's runtime in it, a source directory that is also a program's,
   and a lock without its source, or with it out of place, twice,
-  malformed, or under a permissive license.
+  malformed, or under a permissive license. A lock whose libraries,
+  build file or license are not the source's `dist16.source`'s is
+  refused by `fetch`, offline too, and `check-dist`, for programs as for
+  games; and `check-dist` refuses a text with any line of an entry
+  changed or missing.
 - **Language packages (issue #140):** a language named in the config,
   under the GPL by a license-override, with its source, resolved, locked,
   in no program list, fetched (offline too) into `LANG` with its

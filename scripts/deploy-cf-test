@@ -225,9 +225,10 @@ sub dist16_programs () {
 }
 
 # The programs dist16/lock has under a source license (issue #56): those
-# with a source line, and the games with a game-source line.
+# with a source line, the games with a game-source line and the languages
+# with a lang-source line.
 sub dist16_sourced () {
-  return map { (split ' ')[1] } grep { /^(game-)?source / } split /\n/, slurp("$root/dist16/lock");
+  return map { (split ' ')[1] } grep { /^(?:(?:game|lang)-)?source / } split /\n/, slurp("$root/dist16/lock");
 }
 
 # C:\DOS\SOURCES.TXT: with a program under a source license, it must be
@@ -237,7 +238,7 @@ sub check_sources ($img, $r, $out) {
   my @sourced = dist16_sourced();
   my $listed = grep { m{  SOURCES\.TXT$} } split /\n/, slurp("$dist/manifest.txt");
   if(!@sourced) {
-    ok(!$listed && !-e "$dist/SOURCES.TXT", 'no *16 program has a source license, and C:\DOS has no SOURCES.TXT');
+    ok(!$listed && !-e "$dist/SOURCES.TXT", 'no *16 program, game or language has a source license, and C:\DOS has no SOURCES.TXT');
     return;
   }
   my($rc) = run("$root/scripts/dist16", 'check-dist', $dist, dirname($dist) . '/dist16');

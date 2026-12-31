@@ -71,7 +71,7 @@ the same for a native game and for one that needs an interpreter:
   ends. No path under `\GAMES\` is longer than DOS's 64 characters.
 - **No interpreter inside.** A game that needs one names it; the
   distribution ships it in `C:\DOS`, on the `PATH`. zork123 needs z16
-  v0.03 or later, the first with `GRSAVE` (below). rogue16 and sopwith16 need
+  v0.02 or later, the first with `GRSAVE` (below). rogue16 and sopwith16 need
   none.
 - **Licenses and provenance in its directory.** A package must carry its
   repository's license (`license-file=`, below), so a CF install has it
@@ -197,7 +197,7 @@ also found by `discover`, which would take it for a program: it needs an
 | `asset=FILE.zip` | the release's archive (required) |
 | `checksum=FILE` | the release's `sha256sum` file of the archive, which must agree |
 | `requires=OWNER/NAME@TAG` | a program the launchers run, which the lock must ship at that release or later (any number) |
-| `license-file=PATH` | the package's copy of its repository's license, which must be the same text, but for its line ends (required, and one of its `game-notice` lines) |
+| `license-file=PATH` | the package's copy of its repository's license, which must be the same text, but for its line ends (required, in the game's directory, and one of its `game-notice` lines) |
 | `game-notice REPO PATH WHAT` | a license or notice in the package, which the release ZIP's README carries in full with WHAT it is (any number) |
 
 `make dist16-resolve` reads the release, checks the repository's license
