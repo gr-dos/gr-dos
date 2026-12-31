@@ -1,5 +1,5 @@
 Topic: GAMES
-Aliases: ZORK ZORK1 ZORK2 ZORK3 ROGUE GRSAVE SAVES
+Aliases: ZORK ZORK1 ZORK2 ZORK3 ROGUE SOPWITH GRSAVE SAVES
 Summary: The games in C:\GAMES, and where they save
 Origin: GR-DOS
 Group: guide
@@ -7,17 +7,19 @@ Group: guide
 A CF install's C:\GAMES, and the release ZIP's GAMES, have games, each
 a release of its own GitHub project, unchanged. The first are Infocom's
 original Zork I, II and III (github.com/gr-dos/zork123), played with
-Z16, the Z-machine interpreter in C:\DOS (github.com/gr-dos/z16), and
-Rogue 5.4.4 (github.com/gr-dos/rogue16):
+Z16, the Z-machine interpreter in C:\DOS (github.com/gr-dos/z16);
+Rogue 5.4.4 (github.com/gr-dos/rogue16); and Sopwith, of 1984, for a CGA,
+EGA or VGA display (github.com/gr-dos/sopwith16):
   ZORK1      Zork I: The Great Underground Empire
   ZORK2      Zork II: The Wizard of Frobozz
   ZORK3      Zork III: The Dungeon Master
   ROGUE      Rogue: Exploring the Dungeons of Doom
+  SOPWITH    Sopwith: fly a biplane, bomb the enemy's buildings
 Each game is one or more launchers, .BAT files, beside a directory of
 its own files, such as ZORK123. Go to C:\GAMES and type a launcher's
 name: it runs the game, and returns to C:\GAMES when the game ends.
-C:\GAMES is not on the PATH. ZORK123\README.TXT and ROGUE16\README.TXT
-say how to play.
+C:\GAMES is not on the PATH. README.TXT in ZORK123, ROGUE16 and SOPWITH
+says how to play.
 
 Examples
   CD \GAMES
@@ -26,6 +28,9 @@ Examples
     Plays Zork I, from C:\GAMES.
   ROGUE -r
     Restores the Rogue game saved last, from C:\GAMES.
+  SOPWITH -n -k
+    Plays Sopwith as a novice, with the keyboard. SOPWITH -? lists the
+    options.
 
 Saves
   Every update of a CF card replaces C:, C:\GAMES with it, so games save
@@ -36,6 +41,7 @@ Saves
   C:\AUTOEXEC.BAT sets GRSAVE=D:\SAVES, and updates never write to D:.
   Without GRSAVE, saves go in the game's own directory. If GRSAVE names
   a directory Rogue cannot write, Rogue says so and does not start.
+  Sopwith saves nothing.
 
 Examples
   SET GRSAVE=D:\SAVES
@@ -50,5 +56,6 @@ Notes
   the saves still go in the same place. Keep games you add yourself,
   and their saves, on D: (D:\GAMES, for example), not in C:\GAMES.
   Each game's license is in its directory: ZORK123\LICENSE.TXT and
-  ZORK123.LIC, with where the stories come from (PROVENAN.TXT), and
-  ROGUE16\COPYING.TXT and ROGUE16.LIC.
+  ZORK123.LIC, with where the stories come from (PROVENAN.TXT),
+  ROGUE16\COPYING.TXT and ROGUE16.LIC, and SOPWITH\COPYING.TXT and
+  SOPWITH.LIC, the GNU GPL: C:\DOS\SOURCES.TXT says where its source is.

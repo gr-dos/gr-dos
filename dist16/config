@@ -18,6 +18,8 @@ exclude gr-dos/hello16 the template for gr-dos *16 programs, not a utility
 # rogue16 is a game package (game, below): its release is a ZIP for
 # C:\GAMES, not a program for C:\DOS.
 exclude gr-dos/rogue16 a game package (dist16/config game), in GAMES
+# So is sopwith16.
+exclude gr-dos/sopwith16 a game package (dist16/config game), in GAMES
 
 # The tico16 text editor, from another organization. It is on every boot
 # floppy as TICO.EXE, and the 360 KB disk's files are frozen (issue #17),
@@ -97,6 +99,18 @@ game-notice gr-dos/zork123 ZORK123/PROVENAN.TXT where each story file comes from
 game gr-dos/rogue16 tag=v0.03 asset=rogue16-0.03-dos.zip checksum=rogue16-0.03-dos.zip.sha256 license-file=ROGUE16/ROGUE16.LIC
 game-notice gr-dos/rogue16 ROGUE16/ROGUE16.LIC rogue16's MIT license, for its own files and the packaging
 game-notice gr-dos/rogue16 ROGUE16/COPYING.TXT every notice ROGUE.EXE needs: Rogue 5.4.4's BSD license, rogue16's, libc16's and libkitchen16's
+#
+# gr-dos/sopwith16: Sopwith, The Author's Edition, for 8086 DOS and a CGA.
+# SOPWITH.BAT runs SOPWITH\SOPWITH.EXE, which needs no interpreter and
+# saves nothing. It is GPL-2.0-or-later, a source-license, so its
+# dist16.source names its source and libc16's, which ship in
+# SOURCE\SOPWITH; v0.03 is the first at whose commit GitHub finds the GPL
+# (v0.02 has a second license file). SOPWITH.LIC is the GPL, which
+# license-file= checks is the repository's LICENSE; COPYING.TXT the
+# copyrights of SOPWITH.EXE, and libc16's license.
+game gr-dos/sopwith16 tag=v0.03 asset=sopwith16-0.03-dos.zip checksum=sopwith16-0.03-dos.zip.sha256 license-file=SOPWITH/SOPWITH.LIC
+game-notice gr-dos/sopwith16 SOPWITH/SOPWITH.LIC the GNU General Public License, version 2, of SOPWITH.EXE and the launcher
+game-notice gr-dos/sopwith16 SOPWITH/COPYING.TXT the copyrights of SOPWITH.EXE, GPL version 2 or later, and libc16's MIT license
 
 # Language packages (issue #140, docs/lang.md): named here one by one,
 # never discovered as programs, each a release's ZIP holding one

@@ -10,7 +10,10 @@ directory, and `C:\GAMES` on a CF card or hard disk installed with
   [gr-dos/z16](https://github.com/gr-dos/z16), in `C:\DOS`;
 - Rogue 5.4.4, the dungeon game, from
   [gr-dos/rogue16](https://github.com/gr-dos/rogue16), a native DOS
-  program that needs no interpreter.
+  program that needs no interpreter;
+- Sopwith, David L. Clark's biplane game of 1984 (The Author's Edition),
+  from [gr-dos/sopwith16](https://github.com/gr-dos/sopwith16), a native
+  DOS program for a CGA, EGA or VGA display.
 
 ```text
 C:\GAMES\ZORK1.BAT       Zork I: The Great Underground Empire
@@ -21,6 +24,9 @@ C:\GAMES\ZORK123\        the story files, README.TXT, LICENSE.TXT,
 C:\GAMES\ROGUE.BAT       Rogue: Exploring the Dungeons of Doom
 C:\GAMES\ROGUE16\        ROGUE.EXE, ROGUE.DOC, README.TXT, COPYING.TXT
                          and ROGUE16.LIC
+C:\GAMES\SOPWITH.BAT     Sopwith
+C:\GAMES\SOPWITH\        SOPWITH.EXE, README.TXT, COPYING.TXT and
+                         SOPWITH.LIC
 ```
 
 To play, go to the games directory and type a launcher's name:
@@ -56,6 +62,7 @@ the same for a native game and for one that needs an interpreter:
   change directory at all: rogue16's `ROGUE.BAT` runs
   `ROGUE16\ROGUE.EXE %1 ... %9` from the games root, so it is still there
   when the game ends, and the game's exit status is the launcher's.
+  sopwith16's `SOPWITH.BAT` does the same.
 - **A directory of its own.** The game's files, in one or more
   directories beside the launchers, such as `ZORK123`. Two packages may
   not share a name at the root, launcher or directory.
@@ -64,7 +71,8 @@ the same for a native game and for one that needs an interpreter:
   ends. No path under `\GAMES\` is longer than DOS's 64 characters.
 - **No interpreter inside.** A game that needs one names it; the
   distribution ships it in `C:\DOS`, on the `PATH`. zork123 needs z16
-  v0.02 or later, the first with `GRSAVE` (below). rogue16 needs none.
+  v0.02 or later, the first with `GRSAVE` (below). rogue16 and sopwith16 need
+  none.
 - **Licenses and provenance in its directory.** A package must carry its
   repository's license (`license-file=`, below), so a CF install has it
   beside the game, not only the release ZIP's README; and any other
@@ -76,6 +84,15 @@ the same for a native game and for one that needs an interpreter:
   `ROGUE.EXE` needs (Rogue's BSD license among them). The MIT license
   grants no trademark rights; Zork is named only to say what the games
   are.
+- **Source, under the GPL.** A game under a source license, such as the
+  GPL, also needs a `dist16.source` in its repository and its complete
+  source in its release, as a program does
+  ([dist16.md](dist16.md#source-licenses)). sopwith16 is
+  `GPL-2.0-or-later`: the release ZIP has its source, and libc16's, in
+  `SOURCE\SOPWITH`, and `C:\DOS\SOURCES.TXT` says where they are.
+  `SOPWITH.LIC` is the GPL itself, and `COPYING.TXT` has the copyrights
+  and libc16's license. Its license covers the game, not GR-DOS or the
+  other games.
 
 Moving the whole games root (`C:\GAMES` to `D:\OLD\GAMES`, say) is
 supported: the launchers find their directories relative to it. Moving a
@@ -101,6 +118,7 @@ SET GRSAVE=D:\SAVES
 |---|---|
 | Zork I, II, III (`C:\GAMES\ZORK123`) | `D:\SAVES\ZORK123\ZORK1.SAV`, `ZORK2.SAV`, `ZORK3.SAV` |
 | Rogue (`C:\GAMES\ROGUE16`) | `D:\SAVES\ROGUE16\ROGUE.SAV`, and the score list, `ROGUE.SCR` |
+| Sopwith (`C:\GAMES\SOPWITH`) | nothing: it has no saves, writes no files and does not use `GRSAVE` |
 
 - **On a CF install**, `deploy-cf` writes `SET GRSAVE=D:\SAVES` into the
   generated `C:\AUTOEXEC.BAT`, before it calls `D:\AUTOEXEC.BAT`, which
@@ -164,6 +182,9 @@ game-notice gr-dos/zork123 ZORK123/PROVENAN.TXT where each story file comes from
 game gr-dos/rogue16 tag=v0.03 asset=rogue16-0.03-dos.zip checksum=rogue16-0.03-dos.zip.sha256 license-file=ROGUE16/ROGUE16.LIC
 game-notice gr-dos/rogue16 ROGUE16/ROGUE16.LIC rogue16's MIT license, for its own files and the packaging
 game-notice gr-dos/rogue16 ROGUE16/COPYING.TXT every notice ROGUE.EXE needs: Rogue 5.4.4's BSD license, rogue16's, libc16's and libkitchen16's
+game gr-dos/sopwith16 tag=v0.03 asset=sopwith16-0.03-dos.zip checksum=sopwith16-0.03-dos.zip.sha256 license-file=SOPWITH/SOPWITH.LIC
+game-notice gr-dos/sopwith16 SOPWITH/SOPWITH.LIC the GNU General Public License, version 2, of SOPWITH.EXE and the launcher
+game-notice gr-dos/sopwith16 SOPWITH/COPYING.TXT the copyrights of SOPWITH.EXE, GPL version 2 or later, and libc16's MIT license
 ```
 
 A game whose repository's name ends in 16, as gr-dos/rogue16's does, is
@@ -176,22 +197,26 @@ also found by `discover`, which would take it for a program: it needs an
 | `asset=FILE.zip` | the release's archive (required) |
 | `checksum=FILE` | the release's `sha256sum` file of the archive, which must agree |
 | `requires=OWNER/NAME@TAG` | a program the launchers run, which the lock must ship at that release or later (any number) |
-| `license-file=PATH` | the package's copy of its repository's license, which must be the same text, but for its line ends (required, and one of its `game-notice` lines) |
+| `license-file=PATH` | the package's copy of its repository's license, which must be the same text, but for its line ends (required, in the game's directory, and one of its `game-notice` lines) |
 | `game-notice REPO PATH WHAT` | a license or notice in the package, which the release ZIP's README carries in full with WHAT it is (any number) |
 
 `make dist16-resolve` reads the release, checks the repository's license
-at the release's commit (it must be a permissive one, a `license` of the
-config), downloads the archive against GitHub's size and digest and the
-checksum file, unpacks it in memory, and writes to `dist16/lock`, after the
-programs:
+at the release's commit (a `license` of the config, or a
+`source-license`, whose source it then checks), downloads the archive
+against GitHub's size and digest and the checksum file, unpacks it in
+memory, and writes to `dist16/lock`, after the programs:
 
 ```text
 game REPO TAG COMMIT ASSET SIZE SHA256 SPDX LICENSE LICENSE_SHA256
+game-source REPO ASSET SIZE SHA256 BUILD
+game-depend REPO DEP TAG COMMIT ASSET SIZE SHA256 SPDX LICENSE LICENSE_SHA256
 file REPO PATH SIZE SHA256
 game-notice REPO PATH WHAT
 ```
 
-with one `file` line for each file the archive unpacks, in its order. A
+with one `file` line for each file the archive unpacks, in its order, and
+the `game-source` line, and a `game-depend` line for each linked library,
+only under a source license. A
 game that cannot be shipped stops `resolve`, which then leaves the lock as
 it was: it is named in the config, so it is never left out silently.
 
@@ -230,7 +255,8 @@ archive's times). From there:
   section, from `scripts/dist16 games`: each game's release, commit,
   archive URL and SHA-256, the interpreter it needs, its launchers and
   notices, and how saves work. Its notices are in full at the end, with
-  the other licenses.
+  the other licenses. A game's source, under a source license, is in
+  `SOURCE`, in a directory named after the game's own.
 - **The CF distribution**, `build/linux/cf`, has them in `GAMES` with
   `games.txt`, which `deploy-cf` installs as `C:\GAMES` on every
   provision and update.
@@ -274,6 +300,10 @@ lines of `dist16/lock`, as for a program ([dist16.md](dist16.md#updating-and-rev
   from `D:\MOVED` too, giving 0 and leaving `D:\MOVED`. Its score list
   must then be in `D:\SAVES\ROGUE16`, not in `C:\GAMES\ROGUE16` or
   `D:\MOVED\ROGUE16`.
+  Sopwith's launcher runs with `CALL` too, as `SOPWITH -?`, which shows
+  the options, from `C:\GAMES` and from `D:\MOVED`: each run must give
+  errorlevel exactly 1, where the command before it gave 0, and leave the
+  directory as it was. The game itself is tested in sopwith16.
   After three updates of C:, the second boot restores Zork I's save, with
   the leaflet it carried, and Zork II's, made in `D:\MOVED`, from
   `C:\GAMES`.
