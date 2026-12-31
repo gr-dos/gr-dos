@@ -12,9 +12,12 @@
 # and right after a program whose include has license-asset= (dist16/config):
 # license-asset REPO ASSET NAME SIZE SHA256
 # skip REPO KIND REASON
-# and after the programs, each game package (dist16/config game), the files
-# it unpacks under GAMES, and the notices among them (game-notice):
+# and after the programs, each game package (dist16/config game), its source
+# and its libraries' under a source license (dist16.source), the files it
+# unpacks under GAMES, and the notices among them (game-notice):
 # game REPO TAG COMMIT ASSET SIZE SHA256 SPDX LICENSE LICENSE_SHA256
+# game-source REPO ASSET SIZE SHA256 BUILD
+# game-depend REPO DEP TAG COMMIT ASSET SIZE SHA256 SPDX LICENSE LICENSE_SHA256
 # file REPO PATH SIZE SHA256
 # game-notice REPO PATH WHAT
 # and after the games, each language package (dist16/config lang), its
@@ -51,6 +54,7 @@ depend gr-dos/patch16 gr-dos/libc16 v0.05 b56c7fe3e0df324a470f5ad74ed8a0f3035d0a
 skip gr-dos/perl16 excluded a language package (dist16/config lang), in LANG
 program gr-dos/retrofetch16 v0.01 20306d863206caa856eaab146ede39e7dfd12dff retrofch.exe RETROFCH.EXE 18234 5565a639b14cd6db2114adb1d50993c76c4ae77f586cf80f65db52b5cf5d9c47 MIT LICENSE a22780350c1d4bc362d0a348892255666e54e529a4d5d1999b38c1f68949dbfe
 skip gr-dos/rogue16 excluded a game package (dist16/config game), in GAMES
+skip gr-dos/sopwith16 excluded a game package (dist16/config game), in GAMES
 program gr-dos/tail16 v0.01 9b60e8c64d2be7409842a366d1853b3a0cddd7d1 tail.com TAIL.COM 2853 19cf40f438d3c09c0b954865181c40ed694e718eda9d8364f633270ffa969626 MIT LICENSE a22780350c1d4bc362d0a348892255666e54e529a4d5d1999b38c1f68949dbfe
 program gr-dos/tar16 v0.03 674ad72e06edcf621ff8378ab5b2f80df1874055 tar.exe TAR.EXE 20758 430e8b6252ad63ea91cd682e7a6187214cb178baf21f0b11ebe30714e852049d MIT LICENSE a22780350c1d4bc362d0a348892255666e54e529a4d5d1999b38c1f68949dbfe
 skip gr-dos/tcl16 excluded a language package (dist16/config lang), in LANG
@@ -72,6 +76,16 @@ file gr-dos/rogue16 ROGUE16/COPYING.TXT 9475 e464efee2a2585a63085a66c4628adeb7e7
 file gr-dos/rogue16 ROGUE16/ROGUE16.LIC 1090 9be140b9f624f623eda303b1c504380471bd14baa725231060abe91a4e5ed18d
 game-notice gr-dos/rogue16 ROGUE16/ROGUE16.LIC rogue16's MIT license, for its own files and the packaging
 game-notice gr-dos/rogue16 ROGUE16/COPYING.TXT every notice ROGUE.EXE needs: Rogue 5.4.4's BSD license, rogue16's, libc16's and libkitchen16's
+game gr-dos/sopwith16 v0.03 2bde9c299d7160100abaf4ac03558bbcc9f2900e sopwith16-0.03-dos.zip 31819 9c93aea87925aef18d63a20c79cbb822e0c07a536ada2c313b4ab1027acb9d04 GPL-2.0-or-later LICENSE edaef632cbb643e4e7a221717a6c441a4c1a7c918e6e4d56debc3d8739b233f6
+game-source gr-dos/sopwith16 sopwith16-0.03-src.tar.gz 207965 207a20a7d0ea722d366de94838faa21c7999b0f10b8f1af4141ecb0376332abe README.md
+game-depend gr-dos/sopwith16 gr-dos/libc16 v1.00 878fe8af1982280b3f60abb3095f5910c93473ad libc16-1.00-src.tar.gz 455517 d86c31d87c35b1dc02f6c8a207f50252fca6e940a998604cec73f941d0aa009a MIT LICENSE a22780350c1d4bc362d0a348892255666e54e529a4d5d1999b38c1f68949dbfe
+file gr-dos/sopwith16 SOPWITH.BAT 308 5c5e5dbea35b300dd2a9c6908ad4da4a159d6adf4949e5359aec6be4f2296a4c
+file gr-dos/sopwith16 SOPWITH/SOPWITH.EXE 34814 e1baeddf81c78fe381d26f25bde89fbbdc4e822c64cd408e07a0c3cef436dfdd
+file gr-dos/sopwith16 SOPWITH/README.TXT 3127 67b316e34c7884cdfb53c74a107c5464d19b39aaf2a5e1b7cdb0b4aebd9b1bd7
+file gr-dos/sopwith16 SOPWITH/COPYING.TXT 2244 272bd354db802e109779952ff76d47aa2ebb15e893a86878dcbcb67665aae0df
+file gr-dos/sopwith16 SOPWITH/SOPWITH.LIC 18322 498d32907f132c2cd7d3ae269f304aed87156293f63e724b83d9f62ed787d55a
+game-notice gr-dos/sopwith16 SOPWITH/SOPWITH.LIC the GNU General Public License, version 2, of SOPWITH.EXE and the launcher
+game-notice gr-dos/sopwith16 SOPWITH/COPYING.TXT the copyrights of SOPWITH.EXE, GPL version 2 or later, and libc16's MIT license
 game gr-dos/zork123 v0.02 b5b156038a016afcf1ef85cc59e0c6cf502170f3 zork123-0.02.zip 195505 e3028f1d23493de222ebc9e46583f2dab5cbaf9f43a98eb4621453ee782fca39 MIT LICENSE a22780350c1d4bc362d0a348892255666e54e529a4d5d1999b38c1f68949dbfe
 file gr-dos/zork123 ZORK1.BAT 273 59fdaed5b026ec1366ee2d7f7c49b6da79500859065b26723dcbb628c528b179
 file gr-dos/zork123 ZORK123/LICENSE.TXT 1087 820ff92d890bd6b411c38249f050d652ffb76c1bc750268be23fd75f4fc67f29
