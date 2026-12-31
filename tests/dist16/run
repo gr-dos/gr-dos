@@ -2,6 +2,7 @@
 
 use 5.042;
 use warnings;
+use Cwd qw( realpath );
 use Digest::SHA qw( sha256_hex );
 use File::Basename qw( dirname );
 use File::Path qw( make_path remove_tree );
@@ -38,7 +39,9 @@ and a license asset (issue #37), a release's license notice for its
 program, pinned, staged as STEM.LIC and checked in the distribution;
 game packages (issue #133), and one under the GPL with its source; and language packages (issue #140), under a
 license-override of the GPL with their source, staged in LANG with their
-generated activation scripts, and each way one is refused.
+generated activation scripts, and each way one is refused; and the
+Makefile's own C<dist16-resolve> and C<dist16-check> (issue #155), when
+F<dist16/config> has changed since the lock was written.
 
 =cut
 
@@ -1820,6 +1823,96 @@ file gr-dos/sopwith16 }m, 'and locks its exact license, then its source and its 
     ok(scalar($rc == 2 && $o =~ $cfg{$c}), "a config error: @{[ $c =~ s/\n/; /gr ]}") or diag($o);
   }
   spew("$dir/config", $config);
+}
+
+# The Makefile's dist16-resolve and dist16-check (issue #155), in a tree of
+# links to this one with its own dist16/config and lock, whose
+# scripts/dist16 runs the real one against the fake GitHub: they work when
+# the config has changed since the lock was written, and nothing else does.
+{
+  my $lic = license_text('gr-dos/foogame', 'MIT');
+  my $config = $base_config . "include tico-edit/tico16 required\n";
+  my $game = "game gr-dos/foogame asset=foo.zip license-file=FOO/FOO.LIC\ngame-notice gr-dos/foogame FOO/FOO.LIC its license\n";
+  my $dir = realpath(github(config => $config, owners => {
+    'gr-dos' => [ prog('crcsum16'), prog('more16'),
+      { name => 'foogame', releases => [ { tag => 'v0.01', latest => 1, license => 'MIT', assets => {
+        'foo.zip' => zip('FOO.BAT' => "FOO\\FOO.EXE\r\n", 'FOO/FOO.EXE' => mz(700, 'foo'), 'FOO/FOO.LIC' => $lic) } } ] } ],
+    'tico-edit' => [ prog('tico16') ] }));
+  my $top = realpath($root);
+  my $tree = "$dir/tree";
+  make_path("$tree/scripts", "$tree/dist16");
+  my $link = sub ($sub, @not) {
+    my %not = map { $_ => 1 } '.', '..', '.git', @not;
+    opendir my $dh, "$top/$sub" or die "$top/$sub: $!";
+    for my $e (grep { !$not{$_} } readdir $dh) {
+      symlink "$top/$sub$e", "$tree/$sub$e" or die "$tree/$sub$e: $!";
+    }
+  };
+  $link->('', qw( build scripts dist16 ));
+  $link->('scripts/', 'dist16');
+  $link->('dist16/', qw( config lock ));
+  spew("$tree/scripts/dist16", join(' ', '#!/bin/sh', "\nexec", map({ quotemeta } "$top/scripts/dist16",
+    '--config', "$tree/dist16/config", '--lock', "$tree/dist16/lock", '--cache', "$dir/cache",
+    '--api', "file://$dir/api", '--github', "file://$dir/dl", '--raw', "file://$dir/raw"), '"$@"') . "\n");
+  chmod 0755, "$tree/scripts/dist16" or die "$tree/scripts/dist16: $!";
+  my $make = sub (@args) {
+    # Not the options or variables of the make that runs this test.
+    local @ENV{qw( MAKEFLAGS MFLAGS GNUMAKEFLAGS MAKEOVERRIDES MAKELEVEL MAKEFILES )};
+    delete @ENV{qw( MAKEFLAGS MFLAGS GNUMAKEFLAGS MAKEOVERRIDES MAKELEVEL MAKEFILES )};
+    my $cmd = join ' ', map { quotemeta } 'make', '-C', $tree, @args;
+    my $o = `$cmd 2>&1`;
+    return ($? >> 8, $o);
+  };
+  my $lock = sub { slurp("$tree/dist16/lock") // '' };
+  my $stamp = 'build/linux/dist16.stamp';
+
+  spew("$tree/dist16/config", $config);
+  my($rc, $o) = $make->('dist16-resolve');
+  my $old = $lock->();
+  ok(scalar($rc == 0 && $old =~ m{^program tico-edit/tico16 }m), 'make dist16-resolve writes a lock where there is none') or diag($o);
+  ok(scalar($old =~ m{^skip gr-dos/more16 failed MORE\.EXE has the name of GR-DOS's MORE\.COM$}m),
+    'make dist16-resolve refuses a program with the name of a GR-DOS command') or diag($old);
+  ($rc, $o) = $make->('dist16-check');
+  ok(scalar($rc == 0 && $o =~ /is up to date/), 'make dist16-check: the lock is up to date') or diag($o);
+  ($rc, $o) = $make->($stamp);
+  ok(scalar($rc == 0 && -f "$tree/build/linux/dist16/TICO.EXE"), 'make fetches what a valid lock pins') or diag($o);
+
+  # A new game in the config, not yet in the lock.
+  spew("$tree/dist16/config", $config . $game);
+  ($rc, $o) = $make->('dist16-check');
+  ok(scalar($rc != 0 && $o =~ m{^\+ game gr-dos/foogame v0\.01 }m), 'make dist16-check shows a game new in the config') or diag($o);
+  ok($lock->() eq $old, 'make dist16-check does not change the lock');
+  for my $goals ([], ['all'], [$stamp], ['test'], ['dist'], ['dist16-resolve', 'all'], ['dist16-check', $stamp]) {
+    ($rc, $o) = $make->('-n', @$goals);
+    ok(scalar($rc != 0 && $o =~ /has the game gr-dos\/foogame, but the lock does not/ && $o =~ /dist16\/lock has no TICO\.EXE/),
+      "make @{[ join(' ', @$goals) || '(no goal)' ]} refuses a lock without the config's game") or diag($o);
+  }
+
+  # A resolve that fails leaves the lock as it was.
+  spew("$tree/dist16/config", $config . $game . "include gr-dos/more16 required\n");
+  ($rc, $o) = $make->('dist16-resolve');
+  ok(scalar($rc != 0 && $o =~ m{gr-dos/more16 is required \(dist16/config\), but failed: MORE\.EXE has the name of GR-DOS's MORE\.COM}),
+    'make dist16-resolve fails if a required program has the name of a GR-DOS command') or diag($o);
+  ok($lock->() eq $old, 'a failed make dist16-resolve does not change the lock');
+
+  spew("$tree/dist16/config", $config . $game);
+  ($rc, $o) = $make->('dist16-resolve');
+  my $new = $lock->();
+  ok(scalar($rc == 0 && $new =~ m{^game gr-dos/foogame v0\.01 }m), 'make dist16-resolve adds the game to the lock') or diag($o);
+  ($rc, $o) = $make->('dist16-resolve', 'dist16-check');
+  ok(scalar($rc == 0 && $o =~ /is up to date/ && $lock->() eq $new), 'make dist16-resolve dist16-check: the same lock, up to date') or diag($o);
+  ($rc, $o) = $make->($stamp);
+  ok(scalar($rc == 0 && -f "$tree/build/linux/dist16/GAMES/FOO/FOO.EXE"), 'make then fetches the game') or diag($o);
+
+  # And removed again; and a lock that cannot be read.
+  spew("$tree/dist16/config", $config);
+  ($rc, $o) = $make->('dist16-resolve');
+  ok(scalar($rc == 0 && $lock->() eq $old), 'make dist16-resolve removes a game the config no longer has') or diag($o);
+  spew("$tree/dist16/lock", "frob\n");
+  ($rc, $o) = $make->('-n', $stamp);
+  ok(scalar($rc != 0 && $o =~ /dist16\/lock has no TICO\.EXE/), 'make refuses a malformed lock') or diag($o);
+  ($rc, $o) = $make->('dist16-resolve');
+  ok(scalar($rc == 0 && $lock->() eq $old), 'make dist16-resolve replaces a malformed lock') or diag($o);
 }
 
 say "1..$tests";

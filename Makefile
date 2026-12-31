@@ -232,11 +232,21 @@ TESTS   := $(BUILD)/tests
 # any is under a source license, such as the GPL (issue #56), its source is
 # in $(DIST16)/source, for the ZIP's SOURCE, and SOURCES.TXT, last in the
 # list, says where it is, for C:\DOS and the ZIP's BIN; never on a floppy.
+#
+# scripts/dist16 list refuses a lock that does not match dist16/config, so
+# it is not run when dist16-resolve and dist16-check, which are for such a
+# lock, are the only goals (issue #155). With any other goal, or none, the
+# lock must be valid.
 DIST16       := $(BUILD)/dist16
-DIST16_FILES := $(addprefix $(DIST16)/,$(shell scripts/dist16 list))
 TICO         := $(DIST16)/TICO.EXE
-DIST16_EXTRA := $(filter-out $(TICO),$(DIST16_FILES))
+DIST16_LOCK_GOALS := dist16-resolve dist16-check
+ifneq ($(if $(MAKECMDGOALS),$(filter-out $(DIST16_LOCK_GOALS),$(MAKECMDGOALS)),all),)
+DIST16_FILES := $(addprefix $(DIST16)/,$(shell scripts/dist16 list))
 $(if $(filter $(TICO),$(DIST16_FILES)),,$(error dist16/lock has no TICO.EXE))
+else
+DIST16_FILES :=
+endif
+DIST16_EXTRA := $(filter-out $(TICO),$(DIST16_FILES))
 # The game packages (issue #133, docs/games.md), which dist16/lock also
 # pins, are fetched with the programs and unpacked in $(DIST16)/GAMES, for
 # the ZIP's GAMES and C:\GAMES; never in DIST16_FILES, so on no floppy or
@@ -331,8 +341,9 @@ ALL_FILES := $(PROGRAMS) $(call dist,$(addprefix $(SRC)/,$(EXTRA_UTILITIES))) $(
 	$(NLS_DATA) $(CP_DATA) $(PRT_DATA) $(GRVER) $(MOVE) $(HELP_FILES) $(DIST16_EXTRA) $(BUILD)/image/AUTOEXEC.BAT
 
 # GR-DOS's own file names, which no *16 program may have, even with
-# another extension (COMMAND.COM would run only one of them).
-RESERVED = $(sort $(notdir $(CORE) $(filter-out $(DIST16_FILES),$(ALL_FILES)) $(SRC)/CMD/FDISK/FDBOOT.BIN) \
+# another extension (COMMAND.COM would run only one of them). They do not
+# depend on dist16/lock: dist16-resolve has them without reading it.
+RESERVED = $(sort $(notdir $(CORE) $(filter-out $(DIST16)/%,$(ALL_FILES)) $(SRC)/CMD/FDISK/FDBOOT.BIN) \
 	CONFIG.SYS GRDOS.ID VERSION)
 
 all: $(addprefix $(SRC)/,$(OUTPUTS)) $(IMAGES) $(MANIFESTS) $(CF)/manifest.txt $(STAR16).stamp
@@ -363,8 +374,9 @@ test: test-help test-dist16 test-mkhelp test-mem-human $(TEST_FORMATS) test-util
 test-mem-human: $(BUILD)/tree.stamp tests/mem-human/run
 	tests/mem-human/run $(SRC)/CMD/MEM/MEM.C $(TESTS)/mem-human
 
-# scripts/dist16 against a fake GitHub (tests/dist16): offline, no QEMU.
-test-dist16: scripts/dist16 scripts/lib/GRDOS/Games.pm tests/dist16/run
+# scripts/dist16, and the Makefile's dist16-resolve and dist16-check, against
+# a fake GitHub (tests/dist16): offline, no QEMU.
+test-dist16: Makefile scripts/dist16 scripts/lib/GRDOS/Games.pm tests/dist16/run
 	tests/dist16/run $(TESTS)/dist16
 
 # scripts/mkhelp's checks of the language packages' programs (--lang,
@@ -1306,8 +1318,9 @@ $(DIST16_FILES): $(BUILD)/dist16.stamp
 # Find the *16 programs on GitHub again and rewrite dist16/lock, with a
 # report of what is included and what is not and why (dist16-resolve); or
 # only show how the lock differs from that (dist16-check). Neither is part
-# of the build.
-dist16-resolve dist16-check: dist16-%:
+# of the build, and neither needs the lock to match dist16/config (see
+# DIST16_LOCK_GOALS, above).
+$(DIST16_LOCK_GOALS): dist16-%:
 	scripts/dist16 --reserved "$(RESERVED)" $*
 
 # DOSBox-X with C:\DOS as a CF install has it (docs/run-dosbox.md): its own

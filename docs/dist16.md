@@ -19,6 +19,11 @@ release.
 | `make` (`scripts/dist16 fetch`) | downloads what the lock pins into `build/tools/dist16`, checks it, and stages it in `build/linux/dist16` (the game packages unpacked in its `GAMES`, the languages in its `LANG`) | only for files not already cached and verified |
 | `make test-dist16` | the tests, against a fake GitHub | none |
 
+`make dist16-resolve` and `make dist16-check` work when `dist16/config` has
+changed since the lock was written. Every other target refuses a lock that
+does not match the config, as does `make dist16-resolve` given together
+with another target: run it on its own first.
+
 ## What is shipped
 
 The current lock includes CAT, CRCSUM, DF, DIFF, EDIT, GZIP, LESS, LS,
