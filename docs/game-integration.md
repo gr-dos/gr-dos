@@ -134,7 +134,7 @@ adding unnecessary GRSAVE machinery (Sopwith does not use it).
 ## 4. Make a releasable, verifiable archive
 
 Use hello16's release workflow as a starting point: build and test
-before publishing, use a version recorded in VERSION, pin tools and
+before publishing, use a DOS-style version (e.g. 0.01) recorded in VERSION, pin tools and
 dependencies, and allow failed release jobs to resume without changing
 an existing release's bytes. A game package typically has a
 `<repo>-<version>-dos.zip` and its `.zip.sha256` asset, rather than
@@ -330,8 +330,8 @@ Copy this checklist to the port or distribution integration issue:
 - [ ] Games documentation, generated README and source attribution checked.
 - [ ] Distribution build, package and CF tests pass, including relocation
       and persistence across updates where applicable.
-- [ ] No changes to PATH, the boot floppy manifests or star16 contents
-      from the game package.
+- [ ] No changes to PATH or the boot floppy manifests; no game payload
+      on star16 disks.
 
 ## Reference implementations
 
