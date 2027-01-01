@@ -1,5 +1,8 @@
 # Games (issue #133)
 
+For a new game port, see the [game integration guide](game-integration.md)
+for the release workflow and developer checklist.
+
 GR-DOS's full distribution carries games: the release ZIP's `GAMES`
 directory, and `C:\GAMES` on a CF card or hard disk installed with
 [`scripts/deploy-cf`](deploy-cf.md):

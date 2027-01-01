@@ -308,6 +308,8 @@ debugging, the unpacked tree, the logs and the QEMU output of each test
 - [`docs/games.md`](docs/games.md): the games, in `GAMES` and `C:\GAMES`:
   the package contract, saves in `GRSAVE`, and how a game is pinned,
   checked and shipped.
+- [`docs/game-integration.md`](docs/game-integration.md): a developer's
+  guide and checklist for preparing, releasing and integrating a new game.
 - [`docs/lang.md`](docs/lang.md): the languages, in `LANG` and `C:\LANG`:
   activating one with its script, its limits, installing, and how a
   language is pinned, checked and shipped.
